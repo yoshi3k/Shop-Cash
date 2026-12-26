@@ -233,7 +233,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='21';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='22';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -433,8 +433,13 @@ function openCard(){const c=card(),s=c.pend<0?-1:1;SH={kind:'card',sign:s};sheet
 const cardVals=()=>{const p=num('#sa'),q=$('#sp').value.trim()===''?0:num('#sp');return isNaN(p)||isNaN(q)?null:{posted:r2(Math.abs(p)),pend:r2(SH.sign*Math.abs(q))}};
 function cardSum(){const v=cardVals();$('#st').textContent=v?f(v.posted+v.pend,2):'—'}
 function openTarget(){SH={kind:'target',key:'overheadMonthlyTarget'};const P=planned(ROW,today());sheet(`<h2>Monthly move to Overhead</h2><p class="note">Planned items cost ${f(P.year/12,2)} a month on average.</p>${inp('sa','Move each month',P.move.toFixed(2),money)}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>`)}
+/* Profit only, and only inside its own pop-up: roughly what he would keep if he paid it to himself as a dividend.
+   Corporate tax has already been taken off. BC rate on small-company dividends is about 20% then 23% in his range, so 25% errs low. Rounded down to $10. */
+const PTAX=.25,mine=b=>{const v=Math.max(0,b||0),k=Math.floor(v*(1-PTAX)/10+1e-9)*10;return {v,k,t:r2(v-k)}};
+const mineRows=b=>{const x=mine(b);return row('In Profit, corporate tax already off',f(x.v))+row('Set aside for your personal tax, about '+Math.round(PTAX*100)+'%',f(-x.t))+`<div class="row"><span><b>About what you could keep</b></span><b class="big pos">${f(x.k)}</b></div>`};
+document.addEventListener('input',e=>{const p=$('#pmine');if(p&&e.target.id==='sa'){const n=num('#sa');p.innerHTML=mineRows(isNaN(n)?0:n)}});
 function openAcc(id){if(id==='a2')return openCard();const n=ACCTS.find(a=>a[0]===id)[1],o=id==='a2'||id==='a3',b=+M.A(id).balance||0;SH={kind:'account',id,neg:o};
-  sheet(`<h2>${n}</h2>${inp('sa',o?'What you owe right now':'Balance right now',(o?-b:b).toFixed(2),money)}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>`)}
+  sheet(`<h2>${n}</h2>${inp('sa',o?'What you owe right now':'Balance right now',(o?-b:b).toFixed(2),money)}${id==='a10'?`<h3>If you paid it to yourself</h3><div id="pmine">${mineRows(b)}</div><p class="note">Rough, and on the low side on purpose. Check with your accountant before you take it out.</p>`:''}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>`)}
 function openItem(ref,id,occ){const plan=ref==='plan';if(plan)ref='bill';
   if(ref==='pull'){const p=((M.D.shopCash||{}).pulls||[]).find(x=>x.id===id);if(!p)return;SH={kind:'pull',id};return sheet(`<h2>${esc(p.name)}</h2><p class="note">From Materials to chequing.${p.note?' '+esc(p.note):''}</p><h3>Moved it?</h3>${paidBtns('Done, update both balances','Done, balances already have it')}<div class="two2">${inp('sa','Amount',(+p.amount).toFixed(2),money)}${inp('sd','Move on',p.date,'type="date"')}</div><div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div><div class="acts"><button class="btn del" data-del>Delete this move</button></div>`)}
   if(ref==='mv'){const k=id.split('-')[0],m=MOVES[k],v=moveAmt(ROW,k,id.slice(k.length+1));SH={kind:'target',key:m.key,mv:true,id,amt:v};return sheet(`<h2>Move ${f(v)} to ${m.n}</h2><p class="note">${pd(id.slice(k.length+1)+'-01').toLocaleDateString('en-CA',{month:'long'})}'s move, due ${sd(moveDay(id.slice(k.length+1)))}.</p>${paidBtns('Done, update both balances','Done, balances already have it')}<div class="acts"><button class="btn" data-skip>Skip this month</button></div>${inp('sa','Amount every month',v.toFixed(2),money)}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save amount</button></div>`)}
