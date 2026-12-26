@@ -228,7 +228,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='16';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='17';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -246,7 +246,8 @@ const acctRow=([i,n])=>{const x=M.A(i),o=i==='a2'||i==='a3',lim=i==='a2'?M.S.ccL
 /* the last day chequing stays at or above zero; null means it lasts the whole year */
 const lasts=opt=>{const b=build(ROW,today(),{...opt,days:365}),i=b.days.findIndex(d=>d.bal<0);return i<0?null:{till:i?b.days[i-1].d:null,left:i,under:b.days[i].d,mat:sum(b.days.slice(0,i).flatMap(d=>d.ev).filter(e=>e.ref==='pull'),e=>e.amt)}};
 function lastCard(){const n=lasts({none:true}),c=lasts({}),day=x=>!x?'Over a year':x.till?dt(x.till):'Under zero now',num=x=>x&&x.left<14?'neg':x&&x.left<30?'warnc':'';
-  return `<div class="card"><h2>With no more money coming in, we last until</h2><div class="big ${num(n)}">${day(n)}</div>${n&&n.till?`<p class="note">${n.left-1?n.left-1+(n.left===2?' day':' days')+' from now':'That is today'}. Chequing goes under zero on ${dt(n.under)}.${n.mat?` Counts ${f(n.mat)} still to move from Materials.`:''}</p>`:''}<div class="row"><span><b>If current clients pay, but no new jobs</b></span><b class="${num(c)}" style="white-space:nowrap">${day(c)}</b></div></div>`}
+  const blk=(t,x,top)=>`<div${top?'':' style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"'}><h2>${t}</h2><div class="big ${num(x)}">${day(x)}</div>${x&&x.till?`<p class="note">${x.left-1?x.left-1+(x.left===2?' day':' days')+' from now':'That is today'}. Chequing goes under zero on ${dt(x.under)}.${x.mat?` Counts ${f(x.mat)} still to move from Materials.`:''}</p>`:''}</div>`;
+  return `<div class="card">${blk('With no more money coming in, we last until',n,1)}${blk('If current clients pay, but no new jobs, we last until',c)}</div>`}
 function start(){const l=M.low(30),none=build(ROW,today(),{none:true}).low(30),neg=M.days.slice(0,31).find(d=>d.bal<0);
   const till=M.ev.filter(e=>e.d<=l.d&&e.from==='Chequing'),G=['Client payments','Moves in from Materials','Suppliers','Payroll','Regular bills','Card and line of credit','Moves to savings accounts','Tax'],late=M.cin.filter(x=>x.late&&!x.hold);
   return lastCard()+`<div class="card"><h2>Lowest chequing gets in the next 30 days</h2><div class="big ${cls(l.bal)}">${f(l.bal)}</div>
