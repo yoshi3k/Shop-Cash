@@ -221,7 +221,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='11';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='12';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -287,7 +287,7 @@ function regular(){const R=M.bills.filter(b=>PERMO[b.frequency]&&!PLANNED(b)&&!/
   const next=b=>occ(b,today(),addD(today(),400)).find(k=>!(b.paidDates||[]).includes(k));
   return `<div class="card"><h2>What the shop costs per month, before job materials</h2><div class="big">${f(ch+debt+oh)}</div><p class="note">Out of chequing, averaged per month. Yearly and quarterly bills are on Planned. Your GST and corporate tax moves (${f((+M.S.gstPrepaymentAmount||0)+(+M.S.corpTaxPrepaymentAmount||0))} a month) are on top of this.</p>
   ${cats.map(c=>{const x=R.filter(b=>b.category===c).sort((a,b)=>pm(b)-pm(a));return det('c-'+c,esc(c)+` <span class="note">(${x.length})</span>`,f(sum(x.filter(b=>fr(b)==='Chequing'),pm)),x.map(b=>row(`${esc(b.name.replace(' (auto)',''))}<div class="note">${f(b.amount,2)} ${esc(b.frequency)}, next ${sd(next(b))}${fr(b)==='Overhead'?' · from Overhead account, not counted':''}</div>`,f(pm(b))+'/mo')).join(''))}).join('')}
-  ${row('Move to Overhead account<div class="note">for the yearly bills on Planned</div>',f(oh))}${row('Card and line of credit minimums',f(debt))}${row('Per month',f(ch+debt+oh),'tot')}</div>`}
+  ${row('Move to Overhead account<div class="note">for the yearly bills on Planned</div>',f(oh))}${row('Card and line of credit minimums<div class="note">about '+f(+(M.bills.find(b=>b.id==='auto_cc_interest')||{}).amount||0)+' of it is Mastercard interest</div>',f(debt))}${row('Per month',f(ch+debt+oh),'tot')}</div>`}
 
 function plannedTab(){const P=planned(ROW,today()),need=Math.ceil(P.year/12/5)*5,ok=P.low.bal>=0,mn=k=>pd(k+'-01').toLocaleDateString('en-CA',{month:'short'}),out=P.items.filter(x=>!x.b.fundedByReserve);
   return `<div class="card"><div class="hd"><h2>Planned spending</h2><button class="btn" data-add="plan">Add item</button></div><p class="note">Yearly and quarterly bills. You move a bit into the Overhead account each month, and these get paid from there instead of chequing.</p>
