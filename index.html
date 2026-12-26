@@ -59,6 +59,8 @@ details.r{border-top:1px solid var(--line)}details.r>summary{display:flex;justif
 @media(min-width:760px){.modal{align-items:center}.mbox{border-radius:14px}}
 @media(min-width:760px){.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}.cal button{min-height:92px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.fo summary{list-style:none;cursor:pointer;position:relative;padding-right:22px;min-height:44px}.fo summary::-webkit-details-marker{display:none}.fo summary::after{content:"";position:absolute;right:4px;top:7px;width:7px;height:7px;border:solid var(--mute,#8b93a1);border-width:0 2px 2px 0;transform:rotate(45deg)}.fo[open] summary::after{transform:rotate(-135deg);top:11px}
+.fo+.fo{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}.fo+.fo summary::after{}.fr{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-right:-22px}.fd{white-space:nowrap;opacity:.7}
 </style></head><body>
 <div class="top"><div class="bar"><h1>Shop Cash</h1><button class="btn" id="undo" hidden>Undo</button><button class="btn" id="copy">Copy to AI</button><button class="btn" id="ref">Refresh</button></div>
 <div id="sync" class="note" role="status">Reading Cash Control…</div>
@@ -228,7 +230,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='18';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='19';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -246,13 +248,13 @@ const acctRow=([i,n])=>{const x=M.A(i),o=i==='a2'||i==='a3',lim=i==='a2'?M.S.ccL
 /* the last day chequing stays at or above zero; null means it lasts the whole year */
 const lasts=opt=>{const b=build(ROW,today(),{...opt,days:365}),i=b.days.findIndex(d=>d.bal<0);return i<0?null:{till:i?b.days[i-1].d:null,left:i,under:b.days[i].d,mat:sum(b.days.slice(0,i).flatMap(d=>d.ev).filter(e=>e.ref==='pull'),e=>e.amt)}};
 function lastCard(){const n=lasts({none:true}),c=lasts({}),day=x=>!x?'Over a year':x.till?dt(x.till):'Under zero now',num=x=>x&&x.left<14?'neg':x&&x.left<30?'warnc':'';
-  const blk=(t,x,top)=>`<div${top?'':' style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px"'}><h2>${t}</h2><div class="big ${num(x)}">${day(x)}</div>${x&&x.till?`<p class="note">${x.left-1?x.left-1+(x.left===2?' day':' days')+' from now':'That is today'}. Chequing goes under zero on ${dt(x.under)}.${x.mat?` Counts ${f(x.mat)} still to move from Materials.`:''}</p>`:''}</div>`;
-  return `<div class="card">${blk('With no more money coming in, we last until',n,1)}${blk('If current clients pay, but no new jobs, we last until',c)}</div>`}
+  const blk=(k,t,x)=>fold(k,t,`<span class="big ${num(x)}">${day(x)}</span>${x&&x.till?`<span class="fd">${x.left-1?x.left-1+(x.left===2?' day':' days'):'today'}</span>`:''}`,x&&x.till?`Chequing goes under zero on ${dt(x.under)}.${k==='last-cur'?' Counts what current clients still owe you.':' Counts nothing from clients.'}${x.mat?` Counts ${f(x.mat)} still to move from Materials.`:''}`:x?'Chequing is already under zero.':'Chequing stays above zero for the next 12 months.');
+  return `<div class="card">${blk('last-none','No more money in, we last until',n)}${blk('last-cur','Clients pay, no new jobs, we last until',c)}</div>`}
+/* a headline number with its explanation tucked away until it is tapped */
+const fold=(k,t,big,more)=>`<details class="fo" data-k="${k}" ${OPEN.has(k)?'open':''}><summary><h2>${t}</h2><span class="fr">${big}</span></summary><p class="note">${more}</p></details>`;
 function start(){const l=M.low(30),none=build(ROW,today(),{none:true}).low(30),neg=M.days.slice(0,31).find(d=>d.bal<0);
   const till=M.ev.filter(e=>e.d<=l.d&&e.from==='Chequing'),G=['Client payments','Moves in from Materials','Suppliers','Payroll','Regular bills','Card and line of credit','Moves to savings accounts','Tax'],late=M.cin.filter(x=>x.late&&!x.hold);
-  return lastCard()+`<div class="card"><h2>Lowest chequing gets in the next 30 days</h2><div class="big ${cls(l.bal)}">${f(l.bal)}</div>
-  <p>${l.d===today()?'That is today':'on <b>'+dt(l.d)+'</b>'}${neg?`. It first goes under zero on <b>${dt(neg.d)}</b>`:''}.</p>
-  <p class="note">Counts every bill and all client money${late.length?`, with ${late.length} late payments (${f(sum(late,x=>x.amt))}) counted on ${sd(addD(today(),7))}`:''}.</p><div class="row"><span><b>If no client money comes in</b><div class="note">lowest, on ${dt(none.d)}</div></span><span class="big ${none.bal<0?'neg':''}">${f(none.bal)}</span></div></div>
+  return lastCard()+`<div class="card">${fold('low-all','Lowest chequing gets in the next 30 days',`<span class="big ${cls(l.bal)}">${f(l.bal)}</span><span class="fd">${l.d===today()?'today':sd(l.d)}</span>`,`Counts every bill and all client money${late.length?`, with ${late.length} late payment${late.length>1?'s':''} (${f(sum(late,x=>x.amt))}) counted on ${sd(addD(today(),7))}`:''}.${neg?` It first goes under zero on ${dt(neg.d)}.`:''}`)}${fold('low-none','Lowest if no client money comes in',`<span class="big ${none.bal<0?'neg':''}">${f(none.bal)}</span><span class="fd">${none.d===today()?'today':sd(none.d)}</span>`,'Counts every bill, but nothing from clients, even payments that are late.')}</div>
   <div class="card"><h2>The math, from today to ${sd(l.d)}</h2>${row(`<b>In chequing now</b><div class="note">balance entered ${sd(M.chq.updated)}</div>`,`<b>${f(+M.chq.balance)}</b>`)}
   ${G.map(g=>{const e=till.filter(x=>x.grp===g);return e.length?det('g-'+g,`${g} <span class="note">(${e.length})</span>`,`<span class="${/^(Client|Moves in)/.test(g)?'pos':''}">${sg(sum(e,x=>x.amt))}</span>`,e.map(evRow).join('')):''}).join('')}
   ${row('Lowest point, '+sd(l.d),`<span class="${cls(l.bal)}">${f(l.bal)}</span>`,'tot')}</div>
