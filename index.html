@@ -84,6 +84,11 @@ function occ(b,from,to){const out=[],s=pd(b.date),t=pd(to);
   return out}
 /* payroll tax moves to the Payroll account on the Monday after payday */
 const REMIT='auto_payroll_remittance',monday=s=>addD(s,(8-pd(s).getDay())%7||7);
+/* savings moves: out of chequing on the 29th, for the month that follows */
+const MOVES={oh:{n:'Overhead',acc:'a7',key:'overheadMonthlyTarget'},corp:{n:'Corporate tax',acc:'a9',key:'corpTaxPrepaymentAmount'},gst:{n:'GST',acc:'a5',key:'gstPrepaymentAmount'}};
+const moveFor=k=>{const d=pd(k);return ymd(new Date(d.getFullYear(),d.getMonth()+1,1)).slice(0,7)};
+const moveDay=mth=>{const d=pd(mth+'-01'),e=new Date(d.getFullYear(),d.getMonth(),0);return ymd(new Date(e.getFullYear(),e.getMonth(),Math.min(29,e.getDate())))};
+const movesDone=D=>[...((D.tax||{}).overheadTransfers||[]).map(t=>'oh-'+(t.fundingMonth||String(t.date).slice(0,7))),...((D.shopCash||{}).moved||[])];
 function build(row,today,opt){
   const D=row.data,S=row.settings||{},A=id=>(D.accounts||[]).find(a=>a.id===id)||{balance:0};
   const chq=A('a1'),end=addD(today,opt.days||120),ev=[],paid=b=>(b.paidDates||[]).includes(b.date);
@@ -99,8 +104,7 @@ function build(row,today,opt){
   bills.filter(b=>b.frequency!=='one-time'&&b.id!==REMIT&&!/^auto_(cc|loc)_interest$/.test(b.id)).forEach(b=>occ(b,start,end).filter(k=>!(b.paidDates||[]).includes(k)).forEach(k=>push(k,b.name.replace(' (auto)',''),-b.amount,/payroll/i.test(b.category)?'Payroll':'Regular bills',from(b),{ref:'bill',id:b.id,occ:k})));
   const minB=(id,name,day,amt)=>{if(amt)occ({date:'2026-01-'+day,frequency:'monthly'},start,end).forEach(k=>push(k,name,-amt,'Card and line of credit','Chequing'))};
   minB('a2','Mastercard minimum','06',+S.ccMin||0);minB('a3','Line of credit minimum','03',+S.locMin||0);
-  const oh=+S.overheadMonthlyTarget||0,done=((D.tax||{}).overheadTransfers||[]).map(t=>t.fundingMonth||String(t.date).slice(0,7));
-  if(oh)occ({date:'2026-01-01',frequency:'monthly'},start,end).filter(k=>!done.includes(k.slice(0,7))).forEach(k=>push(k,'Move to Overhead account',-oh,'Overhead savings','Chequing',{ref:'oh',id:k.slice(0,7)}));
+  const done=movesDone(D);for(const k in MOVES){const v=+S[MOVES[k].key]||0;if(v)occ({date:'2026-01-29',frequency:'monthly'},start,end).forEach(d=>{const id=k+'-'+moveFor(d);if(!done.includes(id))push(d,'Move to '+MOVES[k].n+' account',-v,'Moves to savings accounts','Chequing',{ref:'mv',id})})}
   const cin=[...(D.cashIns||[]).filter(x=>x.status!=='received').map(x=>({ref:'cash',id:x.id,note:x.note,d:x.date,name:x.client,job:x.job||x.type,amt:+x.amount,sure:true})),
     ...(D.projected||[]).filter(x=>INCATS.includes((x.category||'').toLowerCase())).map(x=>({ref:'proj',id:x.id,note:x.note,d:x.date,name:x.name,job:x.job||x.category,amt:+x.amount,sure:false,hold:x.onHold}))].sort((a,b)=>a.d<b.d?-1:1);
   cin.forEach(x=>x.late=x.d<today);
@@ -140,7 +144,10 @@ const DO={
   pay:(D,o)=>{const b=hit(D.bills,o.id);b.paidDates=b.paidDates||[];if(b.paidDates.includes(o.occ))throw Error('already');b.paidDates.push(o.occ);
     if(o.move){shift(D,ACC[fundOf(b)],-b.amount,o.today);if(b.id==='auto_payroll_remittance')shift(D,'a6',b.amount,o.today)}},
   unpay:(D,o)=>{const b=hit(D.bills,o.id);b.paidDates=(b.paidDates||[]).filter(d=>d!==o.occ)},
-  overhead:(D,o)=>{D.tax=D.tax||{};const t=D.tax.overheadTransfers=D.tax.overheadTransfers||[];if(t.some(x=>x.fundingMonth===o.id))throw Error('already');t.push({id:newId(),date:o.today,amount:o.skip?0:o.amt,fundingMonth:o.id,...(o.skip?{skipped:true}:{})});if(o.move){shift(D,'a1',-o.amt,o.today);shift(D,'a7',o.amt,o.today)}},
+  move:(D,o)=>{if(movesDone(D).includes(o.id))throw Error('already');const k=o.id.split('-')[0],mth=o.id.slice(k.length+1);
+    if(k==='oh'){D.tax=D.tax||{};(D.tax.overheadTransfers=D.tax.overheadTransfers||[]).push({id:newId(),date:o.today,amount:o.skip?0:o.amt,fundingMonth:mth,...(o.skip?{skipped:true}:{})})}
+    else D.shopCash={...(D.shopCash||{}),moved:[...((D.shopCash||{}).moved||[]),o.id]};
+    if(o.move){shift(D,'a1',-o.amt,o.today);shift(D,MOVES[k].acc,o.amt,o.today)}},
   client:(D,o)=>{const L=o.ref==='cash'?'cashIns':'projected',nm=o.ref==='cash'?'client':'name',s={...o.set};if('name'in s&&nm==='client'){s.client=s.name;delete s.name}
     if(o.id)Object.assign(hit(D[L],o.id),s);else(D.projected=D.projected||[]).push({id:newId(),job:'',note:'',category:'Progress Payment',...o.set})},
   got:(D,o)=>{let amt;if(o.ref==='cash'){const x=hit(D.cashIns,o.id);if(x.status==='received')throw Error('already');x.status='received';x.date=o.today;amt=+x.amount}
@@ -155,11 +162,11 @@ const writeSQL=(part,seen,set,table='cash_control_dashboard')=>`update ${table} 
 
 /* ---------- planned: yearly and quarterly bills, paid out of the Overhead account ---------- */
 const PLANNED=b=>b.frequency==='annual'||b.frequency==='quarterly';
-function planned(row,today){const D=row.data,items=(D.bills||[]).filter(PLANNED),move=+((row.settings||{}).overheadMonthlyTarget)||0,A=(D.accounts||[]).find(a=>a.id==='a7')||{balance:0},done=((D.tax||{}).overheadTransfers||[]).map(t=>t.fundingMonth||String(t.date).slice(0,7));
+function planned(row,today){const D=row.data,items=(D.bills||[]).filter(PLANNED),move=+((row.settings||{}).overheadMonthlyTarget)||0,A=(D.accounts||[]).find(a=>a.id==='a7')||{balance:0},done=movesDone(D);
   const yr=b=>(+b.amount||0)*(b.frequency==='annual'?1:4),t0=pd(today),months=[];let bal=+A.balance||0;
   for(let i=0;i<13;i++){const a=new Date(t0.getFullYear(),t0.getMonth()+i,1),k=ymd(a).slice(0,7),from=i?k+'-01':today,to=ymd(new Date(a.getFullYear(),a.getMonth()+1,0));
     const outs=items.filter(b=>b.fundedByReserve).flatMap(b=>occ(b,from,to).filter(d=>!(b.paidDates||[]).includes(d)).map(d=>({b,d,amt:+b.amount}))).sort((x,y)=>x.d<y.d?-1:1);
-    const inn=i&&!done.includes(k)?move:0,out=sum(outs,o=>o.amt);bal=r2(bal+inn-out);if(i||outs.length)months.push({k,skip:((D.tax||{}).overheadTransfers||[]).some(t=>t.skipped&&t.fundingMonth===k),inn,out,outs,bal})}
+    const inn=i&&!done.includes('oh-'+k)&&moveDay(k)>(A.updated||'')?move:0,out=sum(outs,o=>o.amt);bal=r2(bal+inn-out);if(i||outs.length)months.push({k,skip:((D.tax||{}).overheadTransfers||[]).some(t=>t.skipped&&t.fundingMonth===k),inn,out,outs,bal})}
   const next=b=>occ(b,today,addD(today,400)).find(d=>!(b.paidDates||[]).includes(d));
   return {items:items.map(b=>({b,yr:yr(b),next:next(b)})).sort((a,b)=>(a.next||'9')<(b.next||'9')?-1:1),move,start:+A.balance||0,months,year:sum(items,yr),low:months.reduce((m,x)=>x.bal<m.bal?x:m,months[0])}}
 
@@ -214,7 +221,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='9';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='10';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -230,7 +237,7 @@ const ACCTS=[['a1','Chequing'],['a8','Materials'],['a7','Overhead'],['a5','GST']
 const card=()=>{const x=M.A('a2'),owe=r2(-(+x.balance||0));return x.posted!==undefined&&Math.abs(x.posted+(x.pend||0)-owe)<.01?{posted:x.posted,pend:x.pend||0}:{posted:owe,pend:0}};
 const acctRow=([i,n])=>{const x=M.A(i),o=i==='a2'||i==='a3',lim=i==='a2'?M.S.ccLimit:M.S.locLimit;return `<button class="tap" data-acc="${i}"><span>${n}<span class="note" style="display:block">${i==='a2'&&card().pend?f(card().posted)+' posted, '+(card().pend>0?'plus ':'minus ')+f(Math.abs(card().pend))+' pending · ':''}${o?f(+lim+ +x.balance)+' room left · ':''}updated ${x.updated?sd(x.updated):'never'}</span></span><b class="${+x.balance<0?'neg':''}">${f(+x.balance)}</b></button>`};
 function start(){const l=M.low(30),none=build(ROW,today(),{none:true}).low(30),neg=M.days.slice(0,31).find(d=>d.bal<0);
-  const till=M.ev.filter(e=>e.d<=l.d&&e.from==='Chequing'),G=['Client payments','Suppliers','Payroll','Regular bills','Card and line of credit','Overhead savings','Tax'],late=M.cin.filter(x=>x.late&&!x.hold);
+  const till=M.ev.filter(e=>e.d<=l.d&&e.from==='Chequing'),G=['Client payments','Suppliers','Payroll','Regular bills','Card and line of credit','Moves to savings accounts','Tax'],late=M.cin.filter(x=>x.late&&!x.hold);
   return `<div class="card"><h2>Lowest chequing gets in the next 30 days</h2><div class="big ${cls(l.bal)}">${f(l.bal)}</div>
   <p>${l.d===today()?'That is today':'on <b>'+dt(l.d)+'</b>'}${neg?`. It first goes under zero on <b>${dt(neg.d)}</b>`:''}.</p>
   <p class="note">Counts every bill and all client money${late.length?`, with ${late.length} late payments (${f(sum(late,x=>x.amt))}) counted on ${sd(addD(today(),7))}`:''}.</p><div class="row"><span><b>If no client money comes in</b><div class="note">lowest, on ${dt(none.d)}</div></span><span class="big ${none.bal<0?'neg':''}">${f(none.bal)}</span></div></div>
@@ -278,7 +285,7 @@ function moneyIn(){const L=M.cin.filter(x=>!x.hold),late=L.filter(x=>x.late),up=
 
 function regular(){const R=M.bills.filter(b=>PERMO[b.frequency]&&!PLANNED(b)&&!/^auto_(cc|loc)/.test(b.id)),pm=b=>b.amount*PERMO[b.frequency],fr=b=>b.fundedByReserve?'Overhead':'Chequing',cats=[...new Set(R.map(b=>b.category))].sort((a,b)=>sum(R.filter(x=>x.category===b),pm)-sum(R.filter(x=>x.category===a),pm)),debt=(+M.S.ccMin||0)+(+M.S.locMin||0),oh=+M.S.overheadMonthlyTarget||0,ch=sum(R.filter(b=>fr(b)==='Chequing'),pm);
   const next=b=>occ(b,today(),addD(today(),400)).find(k=>!(b.paidDates||[]).includes(k));
-  return `<div class="card"><h2>What the shop costs per month, before job materials</h2><div class="big">${f(ch+debt+oh)}</div><p class="note">Out of chequing, averaged per month. Yearly and quarterly bills are on Planned.</p>
+  return `<div class="card"><h2>What the shop costs per month, before job materials</h2><div class="big">${f(ch+debt+oh)}</div><p class="note">Out of chequing, averaged per month. Yearly and quarterly bills are on Planned. Your GST and corporate tax moves (${f((+M.S.gstPrepaymentAmount||0)+(+M.S.corpTaxPrepaymentAmount||0))} a month) are on top of this.</p>
   ${cats.map(c=>{const x=R.filter(b=>b.category===c).sort((a,b)=>pm(b)-pm(a));return det('c-'+c,esc(c)+` <span class="note">(${x.length})</span>`,f(sum(x.filter(b=>fr(b)==='Chequing'),pm)),x.map(b=>row(`${esc(b.name.replace(' (auto)',''))}<div class="note">${f(b.amount,2)} ${esc(b.frequency)}, next ${sd(next(b))}${fr(b)==='Overhead'?' · from Overhead account, not counted':''}</div>`,f(pm(b))+'/mo')).join(''))}).join('')}
   ${row('Move to Overhead account<div class="note">for the yearly bills on Planned</div>',f(oh))}${row('Card and line of credit minimums',f(debt))}${row('Per month',f(ch+debt+oh),'tot')}</div>`}
 
@@ -395,11 +402,11 @@ const fromSeg=v=>`<div class="fl">Comes out of</div><div class="seg" id="sf" dat
 function openCard(){const c=card(),s=c.pend<0?-1:1;SH={kind:'card',sign:s};sheet(`<h2>Mastercard</h2><div class="two2">${inp('sa','Posted balance owing',c.posted.toFixed(2),money)}${inp('sp','Pending total',c.pend?Math.abs(c.pend).toFixed(2):'',money+' placeholder="0"')}</div><div class="fl">Pending</div><div class="seg" id="ss"><button data-sign="1" class="${s>0?'on':''}">+ Purchases</button><button data-sign="-1" class="${s<0?'on':''}">− Payment or refund</button></div><p>Counts as owing <b class="neg" id="st"></b></p><div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>`);cardSum()}
 const cardVals=()=>{const p=num('#sa'),q=$('#sp').value.trim()===''?0:num('#sp');return isNaN(p)||isNaN(q)?null:{posted:r2(Math.abs(p)),pend:r2(SH.sign*Math.abs(q))}};
 function cardSum(){const v=cardVals();$('#st').textContent=v?f(v.posted+v.pend,2):'—'}
-function openTarget(){SH={kind:'target'};const P=planned(ROW,today());sheet(`<h2>Monthly move to Overhead</h2><p class="note">Planned items cost ${f(P.year/12,2)} a month on average.</p>${inp('sa','Move each month',P.move.toFixed(2),money)}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>`)}
+function openTarget(){SH={kind:'target',key:'overheadMonthlyTarget'};const P=planned(ROW,today());sheet(`<h2>Monthly move to Overhead</h2><p class="note">Planned items cost ${f(P.year/12,2)} a month on average.</p>${inp('sa','Move each month',P.move.toFixed(2),money)}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>`)}
 function openAcc(id){if(id==='a2')return openCard();const n=ACCTS.find(a=>a[0]===id)[1],o=id==='a2'||id==='a3',b=+M.A(id).balance||0;SH={kind:'account',id,neg:o};
   sheet(`<h2>${n}</h2>${inp('sa',o?'What you owe right now':'Balance right now',(o?-b:b).toFixed(2),money)}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>`)}
 function openItem(ref,id,occ){const plan=ref==='plan';if(plan)ref='bill';
-  if(ref==='oh'){SH={kind:'overhead',id,amt:+M.S.overheadMonthlyTarget||0};return sheet(`<h2>Move ${f(SH.amt)} to Overhead</h2><p class="note">For ${pd(id+'-01').toLocaleDateString('en-CA',{month:'long'})}.</p>${paidBtns('Done, update both balances','Done, balances already have it')}<div class="acts"><button class="btn" data-skip>Skip this month</button><button class="btn" data-close>Cancel</button></div>`)}
+  if(ref==='mv'){const k=id.split('-')[0],m=MOVES[k],v=+M.S[m.key]||0;SH={kind:'target',key:m.key,mv:true,id,amt:v};return sheet(`<h2>Move ${f(v)} to ${m.n}</h2><p class="note">${pd(id.slice(k.length+1)+'-01').toLocaleDateString('en-CA',{month:'long'})}'s move, due ${sd(moveDay(id.slice(k.length+1)))}.</p>${paidBtns('Done, update both balances','Done, balances already have it')}<div class="acts"><button class="btn" data-skip>Skip this month</button></div>${inp('sa','Amount every month',v.toFixed(2),money)}<div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save amount</button></div>`)}
   if(ref==='bill'){const b=id?M.bills.find(x=>x.id===id):{name:SUPP?SUPP+' — ':'',job:'',amount:'',date:addD(today(),30),frequency:'one-time'};if(!b)return;if(plan)Object.assign(b,{name:'',frequency:'annual',fundedByReserve:true});const one=b.frequency==='one-time',auto=b.id==='auto_payroll_remittance',paid=one&&(b.paidDates||[]).includes(b.date);SH={kind:'bill',id,occ,one,auto,b,next:one?null:id?(occ&&occ>=today()?occ:occ0(b)):addD(today(),30)};
     return sheet(`<h2>${id?(one?'Edit bill':PLANNED(b)?'Edit planned item':'Edit regular bill'):plan?'Add planned item':'Add bill'}</h2>${auto?`<p>${esc(b.name.replace(' (auto)',''))}, ${f(b.amount,2)}</p><p class="note">Cash Control works this amount out from payroll, so it can't be changed here.</p>`:`${inp('sn',one?'Supplier and invoice':'Name',b.name)}${one?inp('sj','Job',b.job||'','list="jobs"')+`<datalist id="jobs">${[...new Set(M.one.map(x=>x.job).filter(Boolean))].map(j=>`<option value="${esc(j)}">`).join('')}</datalist>`:''}<div class="two2">${inp('sa','Amount',b.amount===''?'':(+b.amount).toFixed(2),money)}${inp('sd',one?'Pay on':'Next due',one?b.date:SH.next,'type="date"')}</div>${one?'':`<div class="fl">How often</div><div class="seg" id="sq" data-v="${b.frequency}">${[['annual','Yearly'],['quarterly','3 months'],['monthly','Monthly'],['biweekly','2 weeks'],['weekly','Weekly']].map(([v,l])=>`<button data-freq="${v}" class="${v===b.frequency?'on':''}">${l}</button>`).join('')}</div><p class="note">Changes every payment from now on.</p>`}${fromSeg(fundOf(b))}${one?`<label class="opt"><input type="checkbox" id="se" ${b.amountEstimated?'checked':''}> This amount is an estimate</label>`:''}`}
     <div class="acts"><button class="btn" data-close>Cancel</button>${auto?'':'<button class="btn pri" data-save>Save</button>'}</div>
@@ -415,7 +422,7 @@ function fail(t){const e=$('#serr');if(e)e.textContent=t;else sync(t,1)}
 function saveSheet(){const s=SH,T=today();
   if(s.kind==='card'){const v=cardVals();if(!v)return fail('Type numbers only.');return commit('account',{id:'a2',to:r2(-(v.posted+v.pend)),...v,today:T})}
   if(s.kind==='taxn'){const n=num('#sa');if(isNaN(n))return fail('Type a number.');return fixTax(s.k,r2(n))}
-  if(s.kind==='target'){const n=num('#sa');if(!(n>=0))return fail('Type a number.');return commit('target',{to:r2(n)})}
+  if(s.kind==='target'){const n=num('#sa');if(!(n>=0))return fail('Type a number.');return commit('target',{key:s.key,to:r2(n)})}
   if(s.kind==='ai')return s.save();
   if(s.kind==='account'){const n=num('#sa');if(isNaN(n))return fail('Type a number.');return commit('account',{id:s.id,to:s.neg?-n:n,today:T})}
   const n=num('#sa'),name=$('#sn').value.trim(),d=$('#sd')?$('#sd').value:null;if(!name)return fail('Give it a name.');if(!(n>0))return fail('Type an amount above zero.');if($('#sd')&&!/^\d{4}-\d\d-\d\d$/.test(d))return fail('Pick a date.');
@@ -496,10 +503,10 @@ async function backup(r){
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const find=(D,kind,o)=>kind==='account'?null:((D[{bill:'bills',cash:'cashIns',proj:'projected'}[o.ref||'bill']]||[]).find(x=>x.id===o.id)||null);
 async function commit(kind,o){if(saving)return;saving=true;document.querySelectorAll('#sheet button').forEach(b=>b.disabled=true);fail('');sync('Saving…');let sent=false;
-  try{const fresh=await readRow();if(o.id&&kind!=='account'&&kind!=='overhead'&&!same(find(ROW.data,kind,o),find(fresh.data,kind,o))){ROW=fresh;render();sheet();sync('That one was changed in Cash Control since you opened it. Here is the new version, so try again.',1);saving=false;return}
-    const set=kind==='target'?{overheadMonthlyTarget:o.to}:null,part=set?{}:change(fresh.data,kind,o);if(!set&&!Object.keys(part).length){sheet();sync('Nothing to change.');saving=false;return}
+  try{const fresh=await readRow();if(o.id&&kind!=='account'&&kind!=='move'&&!same(find(ROW.data,kind,o),find(fresh.data,kind,o))){ROW=fresh;render();sheet();sync('That one was changed in Cash Control since you opened it. Here is the new version, so try again.',1);saving=false;return}
+    const set=kind==='target'?{[o.key]:o.to}:null,part=set?{}:change(fresh.data,kind,o);if(!set&&!Object.keys(part).length){sheet();sync('Nothing to change.');saving=false;return}
     await backup(fresh);const old={};for(const k in part)old[k]=fresh.data[k]===undefined?null:fresh.data[k];
-    const os=set?{overheadMonthlyTarget:(fresh.settings||{}).overheadMonthlyTarget||0}:null;sent=true;const now=await writeRow(fresh,part,set);UNDO.push({old,os,at:now.updated_at});took(now);sheet();sync('Saved to Cash Control.')}
+    const os=set?{[o.key]:(fresh.settings||{})[o.key]||0}:null;sent=true;const now=await writeRow(fresh,part,set);UNDO.push({old,os,at:now.updated_at});took(now);sheet();sync('Saved to Cash Control.')}
   catch(e){document.querySelectorAll('#sheet button').forEach(b=>b.disabled=false);
     if(e.none){saving=false;fail('Cash Control saved something at the same moment, so this was not saved. Try again.');return live()}
     if(e.message==='gone'||e.message==='already'){saving=false;sheet();await live();return sync(e.message==='gone'?'That item is no longer in Cash Control.':'That was already marked.',1)}
@@ -539,8 +546,8 @@ const copy=(b,t)=>navigator.clipboard.writeText(t).then(()=>say(b,'Copied'),()=>
 
 document.addEventListener('click',e=>{if(e.target.classList.contains('modal')&&!saving)return sheet();if(e.target.matches('[data-tick]')){e.preventDefault();const d=e.target.dataset;return openItem(d.e,d.id,d.occ)}const b=e.target.closest('button');if(!b)return;const D=b.dataset;
   if(D.t)go(D.t);else if('close'in D)sheet();else if('save'in D)saveSheet();else if(D.from){$('#sf').dataset.v=D.from;$('#sf').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}
-  else if('paid'in D){const mv=!!D.paid,T=today();SH.kind==='bill'?commit('pay',{id:SH.id,occ:SH.occ,move:mv,today:T}):SH.kind==='overhead'?commit('overhead',{id:SH.id,amt:SH.amt,move:mv,today:T}):commit('got',{ref:SH.ref,id:SH.id,move:mv,today:T})}
-  else if('skip'in D)commit('overhead',{id:SH.id,amt:SH.amt,skip:true,move:false,today:today()})
+  else if('paid'in D){const mv=!!D.paid,T=today();SH.kind==='bill'?commit('pay',{id:SH.id,occ:SH.occ,move:mv,today:T}):SH.mv?commit('move',{id:SH.id,amt:SH.amt,move:mv,today:T}):commit('got',{ref:SH.ref,id:SH.id,move:mv,today:T})}
+  else if('skip'in D)commit('move',{id:SH.id,amt:SH.amt,skip:true,move:false,today:today()})
   else if('unpay'in D)commit('unpay',{id:SH.id,occ:SH.b.date});else if('del'in D){if(D.sure)commit('del',{ref:SH.kind==='bill'?'bill':SH.ref,id:SH.id});else{D.sure='1';b.textContent='Tap again to delete'}}
   else if(D.acc)openAcc(D.acc);else if('out'in D){fetch(SB+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:KEY,Authorization:'Bearer '+(AUTH||{}).access_token}}).catch(()=>{});AUTH=null;authKeep();lock()}else if('target'in D)openTarget();else if(D.tn)openTax(D.tn);else if(D.fix)fixTax(D.fix,+D.v);else if(D.ai)openAI(D.ai);else if('aicopy'in D){const v=$('#ai').value;copy(b,SH.k==='bal'?balPrompt():supPrompt());if($('#ai'))$('#ai').value=v}
   else if(D.sign){SH.sign=+D.sign;$('#ss').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));cardSum()}else if(D.freq){$('#sq').dataset.v=D.freq;$('#sq').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}else if(D.e)openItem(D.e,D.id,D.occ);else if(D.add)openItem(D.add,null,null);else if(D.view){O.view=D.view;keep();render()}else if(D.days){O.days=+D.days;keep();render()}
