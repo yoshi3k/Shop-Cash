@@ -228,7 +228,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='15';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='16';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -243,9 +243,13 @@ const ACCTS=[['a1','Chequing'],['a8','Materials'],['a7','Overhead'],['a5','GST']
 /* posted and pending only count if they still add up to the saved balance */
 const card=()=>{const x=M.A('a2'),owe=r2(-(+x.balance||0));return x.posted!==undefined&&Math.abs(x.posted+(x.pend||0)-owe)<.01?{posted:x.posted,pend:x.pend||0}:{posted:owe,pend:0}};
 const acctRow=([i,n])=>{const x=M.A(i),o=i==='a2'||i==='a3',lim=i==='a2'?M.S.ccLimit:M.S.locLimit;return `<button class="tap" data-acc="${i}"><span>${n}<span class="note" style="display:block">${i==='a2'&&card().pend?f(card().posted)+' posted, '+(card().pend>0?'plus ':'minus ')+f(Math.abs(card().pend))+' pending · ':''}${o?f(+lim+ +x.balance)+' room left · ':''}updated ${x.updated?sd(x.updated):'never'}</span></span><b class="${+x.balance<0?'neg':''}">${f(+x.balance)}</b></button>`};
+/* the last day chequing stays at or above zero; null means it lasts the whole year */
+const lasts=opt=>{const b=build(ROW,today(),{...opt,days:365}),i=b.days.findIndex(d=>d.bal<0);return i<0?null:{till:i?b.days[i-1].d:null,left:i,under:b.days[i].d,mat:sum(b.days.slice(0,i).flatMap(d=>d.ev).filter(e=>e.ref==='pull'),e=>e.amt)}};
+function lastCard(){const n=lasts({none:true}),c=lasts({}),day=x=>!x?'Over a year':x.till?dt(x.till):'Under zero now',num=x=>x&&x.left<14?'neg':x&&x.left<30?'warnc':'';
+  return `<div class="card"><h2>With no more money coming in, we last until</h2><div class="big ${num(n)}">${day(n)}</div>${n&&n.till?`<p class="note">${n.left-1?n.left-1+(n.left===2?' day':' days')+' from now':'That is today'}. Chequing goes under zero on ${dt(n.under)}.${n.mat?` Counts ${f(n.mat)} still to move from Materials.`:''}</p>`:''}<div class="row"><span><b>If current clients pay, but no new jobs</b></span><b class="${num(c)}" style="white-space:nowrap">${day(c)}</b></div></div>`}
 function start(){const l=M.low(30),none=build(ROW,today(),{none:true}).low(30),neg=M.days.slice(0,31).find(d=>d.bal<0);
   const till=M.ev.filter(e=>e.d<=l.d&&e.from==='Chequing'),G=['Client payments','Moves in from Materials','Suppliers','Payroll','Regular bills','Card and line of credit','Moves to savings accounts','Tax'],late=M.cin.filter(x=>x.late&&!x.hold);
-  return `<div class="card"><h2>Lowest chequing gets in the next 30 days</h2><div class="big ${cls(l.bal)}">${f(l.bal)}</div>
+  return lastCard()+`<div class="card"><h2>Lowest chequing gets in the next 30 days</h2><div class="big ${cls(l.bal)}">${f(l.bal)}</div>
   <p>${l.d===today()?'That is today':'on <b>'+dt(l.d)+'</b>'}${neg?`. It first goes under zero on <b>${dt(neg.d)}</b>`:''}.</p>
   <p class="note">Counts every bill and all client money${late.length?`, with ${late.length} late payments (${f(sum(late,x=>x.amt))}) counted on ${sd(addD(today(),7))}`:''}.</p><div class="row"><span><b>If no client money comes in</b><div class="note">lowest, on ${dt(none.d)}</div></span><span class="big ${none.bal<0?'neg':''}">${f(none.bal)}</span></div></div>
   <div class="card"><h2>The math, from today to ${sd(l.d)}</h2>${row(`<b>In chequing now</b><div class="note">balance entered ${sd(M.chq.updated)}</div>`,`<b>${f(+M.chq.balance)}</b>`)}
