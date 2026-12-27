@@ -32,7 +32,7 @@ details>summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{d
 details.r{border-top:1px solid var(--line)}details.r>summary{display:flex;justify-content:space-between;gap:12px;padding:11px 0}details.r>summary>b{flex:none}details.r>summary>:first-child{flex:1;overflow-wrap:anywhere}details.r>summary>:first-child::before{content:"▸ ";color:var(--ink2)}details.r[open]>summary>:first-child::before{content:"▾ "}
 .sub{padding:0 0 8px 14px}.sub .row{font-size:14px;padding:6px 0}
 .tag{display:inline-block;font-size:12px;border-radius:5px;padding:0 6px;background:var(--panel2);color:var(--ink2);margin-right:5px}.tag.w{background:var(--warnbg);color:var(--ink)}.tag.b{background:var(--badbg);color:var(--ink)}
-.gb{border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:12px 12px 6px;margin:10px 0 12px -14px}.gb h3{margin:0 0 8px;font-size:16px}.gb .row{padding:9px 0}
+.txb{border:1px solid var(--line);background:var(--panel2);border-radius:12px;padding:12px 12px 6px;margin:10px 0 12px -14px}.txb h3{margin:0 0 8px;font-size:16px}.txb .row{padding:9px 0}
 .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.kp>div,.kp>button{background:var(--panel2);border:0;border-radius:10px;padding:11px;text-align:left}.kp b{display:block;font-size:17px}.kp span{font-size:13px;color:var(--ink2)}
 .sw{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line);cursor:pointer}.sw input{width:22px;height:22px;margin:1px 0 0;accent-color:var(--fill);flex:none}.sw>span{flex:1}.sw b.a{white-space:nowrap}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:10px;overflow:hidden}
@@ -275,7 +275,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='30';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='31';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -464,7 +464,7 @@ const fixTax=(k,v)=>{const t=M.D.shopCash.tax;commit('tax',{tax:{...t,o:{...t.o,
 function taxBoxes(t,r){const o=t.o,has=k=>k in o,v=k=>o[k]===null||o[k]===undefined?null:+o[k],
   tn=(k,minus,l)=>!has(k)?'':`<button class="tap" data-tn="${k}"><span>${l||TAXF[k]||TAXOLD[k]}${(t.fixed||{})[k]?'<span class="note" style="display:block">corrected by you</span>':''}</span><b>${v(k)===null?'missing':(minus&&v(k)?'−':'')+f(minus?Math.abs(v(k)):v(k),2)}</b></button>`,
   some=(k,m,l)=>v(k)?tn(k,m,l):'',end=(l,n)=>n===null||n===undefined?row('<b>'+l+'</b>','<b>missing</b>','tot'):row(n<-.005?'<b>Paid too much by</b>':'<b>'+l+'</b>','<b>'+f(Math.abs(n),2)+'</b>','tot'),
-  box=(h,x)=>`<div class="gb"><h3>${h}</h3>${x}</div>`,both=v('payroll_deducted')!==null&&v('payroll_paid')!==null;
+  box=(h,x)=>`<div class="txb"><h3>${h}</h3>${x}</div>`,both=v('payroll_deducted')!==null&&v('payroll_paid')!==null;
   return box('Corporate tax',tn('revenue')+tn('unfinished_deposits',0,'Part of that is deposits on unfinished jobs')+tn('expenses',1)+tn('profit')+tn('vehicle_writeoff',1)+tn('home_writeoff',1)+row('<b>Corporate tax for the year</b><div class="note">'+(has('vehicle_writeoff')?'11% of profit after write-offs, '+f(r.taxable||0):'as pasted')+'</div>','<b>'+(r.corp===null?'missing':f(r.corp,2))+'</b>')+some('corp_tax_older')+tn('corp_tax_paid',1,'Already paid')+end('Still owing',r.rows[0].owe))
     +box('GST',tn('gst_collected')+tn('gst_credits',1)+some('gst_older')+tn('gst_remitted',1,'Already paid')+end('Still owing',r.rows[1].owe))
     +box('Payroll tax',tn('payroll_deducted')+tn('payroll_paid',1,'Already paid')+(!both||v('payroll_owing')!==null&&Math.abs(v('payroll_owing')-r.pay)>1?tn('payroll_owing',0,'QuickBooks says you owe'):'')+end('Still owing',r.pay))
