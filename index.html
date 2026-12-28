@@ -48,6 +48,7 @@ details.r{border-top:1px solid var(--line)}details.r>summary{display:flex;justif
 .tap{display:flex;width:100%;justify-content:space-between;gap:12px;align-items:center;min-height:48px;padding:9px 0;border:0;border-top:1px solid var(--line);background:none;text-align:left}.tap>:first-child{flex:1;overflow-wrap:anywhere}.tap>b{white-space:nowrap}.tap>b::after{content:"›";color:var(--ink2);font-weight:400;margin-left:8px}
 .cr{display:grid;grid-template-columns:50px minmax(0,1fr) auto;gap:8px;padding:8px 4px;border-top:1px solid var(--line);align-items:start}.cr.wk{background:color-mix(in srgb,var(--panel2) 70%,transparent)}.cr.m1{border-top:2px solid var(--ink2)}
 .cd b{display:block;font-size:13px}.cd span{font-size:12px;color:var(--ink2)}.cb{text-align:right}.cb b{font-size:15px}.cb span{display:block;font-size:12px;color:var(--ink2);margin-top:2px}
+.dn{opacity:.65}.past{opacity:.9}.tdl{padding:8px 4px;border-top:1px solid var(--line);font-size:12px;font-weight:700;color:var(--ink2)}
 .it{display:flex;align-items:flex-start;font-size:13px}.it input{width:20px;height:20px;margin:7px 7px 0 0;flex:none;accent-color:var(--fill)}.it button{flex:1;border:0;background:none;text-align:left;padding:6px 0;min-height:34px;overflow-wrap:anywhere}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#4c8dff;margin-right:6px}.dot.in{background:#2fb36d}.dot.mat{background:#f08a3c}.dot.oh{background:#9b6bff}.dot.tx{background:#e05c9a}.dot.cc{background:#35c4d8}.cct{color:#35c4d8!important}.cb span.txt{color:#e88bb8}.cb span.neg{color:var(--bad,#ff7b72)}
 .pill{display:inline-block;padding:1px 6px;border-radius:5px}.pill.lo{background:#f5c542;color:#1a1a1a}.pill.un{background:#dc2626;color:#fff}
@@ -128,17 +129,17 @@ function build(row,today,opt){
   const one=bills.filter(b=>b.frequency==='one-time'&&!NOTSUP.test(b.name)).map(b=>({...b,sup:supplierOf(b),jobBill:/materials|hardware/i.test(b.category)||!!b.job}));
   const from=b=>b.fundedByReserve?'Overhead':b.fundedByMaterials?'Materials':'Chequing';
   one.forEach(b=>{b.from=from(b);b.late=!b.isPaid&&b.date<today});
-  const start=addD(chq.updated||today,1);
+  const start=addD(chq.updated||today,1),back=addD(today,-21),hand=start<back?start:back;
   const push=(k,name,amt,grp,from,x)=>{if(k<=end)ev.push({d:k<today?today:k,was:k<today?k:null,name,amt:r2(amt),grp,from,...x})};
   one.filter(b=>!b.isPaid).forEach(b=>push(b.date,b.name,-b.amount,'Suppliers',b.from,{est:b.amountEstimated,job:b.job,ref:'bill',id:b.id,occ:b.date,cc:!!b.onCard}));
   bills.filter(b=>b.frequency==='one-time'&&NOTSUP.test(b.name)&&!b.isPaid).forEach(b=>push(b.date,b.name,-b.amount,'Tax',from(b),{ref:'bill',id:b.id,occ:b.date}));
-  bills.filter(b=>b.id===REMIT).forEach(b=>occ(b,addD(start,-7),end).filter(k=>monday(k)>=start&&!(b.paidDates||[]).includes(k)).forEach(k=>push(monday(k),'Payroll tax to Payroll account',-payTax(D,b,k),'Payroll',from(b),{ref:'bill',id:b.id,occ:k})));
+  bills.filter(b=>b.id===REMIT).forEach(b=>occ(b,addD(hand,-7),end).filter(k=>monday(k)>=hand&&!(b.paidDates||[]).includes(k)).forEach(k=>push(monday(k),'Payroll tax to Payroll account',-payTax(D,b,k),'Payroll',from(b),{ref:'bill',id:b.id,occ:k})));
   bills.filter(b=>b.frequency!=='one-time'&&b.id!==REMIT&&!/^auto_(cc|loc)_interest$/.test(b.id)).forEach(b=>occ(b,start,end).filter(k=>!(b.paidDates||[]).includes(k)).forEach(k=>push(k,b.name.replace(' (auto)',''),-b.amount,/payroll/i.test(b.category)?'Payroll':'Regular bills',from(b),{ref:'bill',id:b.id,occ:k,cc:!!b.onCard})));
   const minB=(id,name,day,amt)=>{if(amt)occ({date:'2026-01-'+day,frequency:'monthly'},start,end).forEach(k=>push(k,name,-amt,'Card and line of credit','Chequing',{cc:id==='a2'}))};
   minB('a2','Mastercard minimum','06',+S.ccMin||0);minB('a3','Line of credit minimum','03',+S.locMin||0);
   {const b=bills.find(x=>x.id==='auto_cc_interest');if(b&&b.amount)occ({date:'2026-01-13',frequency:'monthly'},start,end).forEach(k=>push(k,'Mastercard interest',-b.amount,'Card and line of credit','Mastercard',{cc:true}))}
   const done=movesDone(D);gstEntries(D).filter(e=>e.amount>0).forEach(e=>push(e.date,e.kind==='bill'?'Pay the rest of '+e.y+' GST to CRA':'Pay '+e.y+' GST to CRA, '+e.n+' of 4',-e.amount,'Tax payments to CRA','GST',{ref:'gp',id:e.id}));
-  for(const k in MOVES){if(k==='gst'&&(D.shopCash||{}).gstPay)continue;occ({date:'2026-01-29',frequency:'monthly'},start,end).forEach(d=>{const id=k+'-'+moveFor(d),v=moveAmt(row,k,moveFor(d));if(v&&!done.includes(id))MOVES[k].cra?push(d,'Pay '+MOVES[k].t+' to CRA',-v,'Tax payments to CRA',MOVES[k].n,{ref:'mv',id}):push(d,'Move to '+MOVES[k].n+' account',-v,'Moves to savings accounts','Chequing',{ref:'mv',id})})}
+  for(const k in MOVES){if(k==='gst'&&(D.shopCash||{}).gstPay)continue;occ({date:'2026-01-29',frequency:'monthly'},hand,end).forEach(d=>{const id=k+'-'+moveFor(d),v=moveAmt(row,k,moveFor(d));if(v&&!done.includes(id))MOVES[k].cra?push(d,'Pay '+MOVES[k].t+' to CRA',-v,'Tax payments to CRA',MOVES[k].n,{ref:'mv',id}):push(d,'Move to '+MOVES[k].n+' account',-v,'Moves to savings accounts','Chequing',{ref:'mv',id})})}
   /* one-time pulls out of Materials into chequing: the job is paid, the labour and overhead are his. Counted with or without client money */
   ((D.shopCash||{}).pulls||[]).filter(p=>!p.done).forEach(p=>push(p.date,p.name,+p.amount||0,'Moves in from Materials','Chequing',{ref:'pull',id:p.id,note:p.note}));
   cardPaysOf(D,end).forEach(p=>push(p.date,'Pay the Mastercard',-p.amount,'Card and line of credit','Already counted',{ref:'cpay',id:p.id,cc:true}));
@@ -170,7 +171,7 @@ const ACC={Chequing:'a1',Materials:'a8',Overhead:'a7'};
 const fundOf=b=>b.fundedByReserve?'Overhead':b.fundedByMaterials?'Materials':'Chequing';
 const newId=()=>'sc_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,8);
 function hit(list,id){const x=(list||[]).find(e=>e.id===id);if(!x)throw Error('gone');return x}
-function shift(D,id,amt,today,to){const a=hit(D.accounts,id),old=+a.balance||0;a.balance=r2(to!==undefined?to:old+amt);a.updated=today;
+function shift(D,id,amt,today,to){const a=hit(D.accounts,id),old=+a.balance||0;a.balance=r2(to!==undefined?to:old+amt);if(to!==undefined)a.updated=today; /* a tick moves the number but is not a look at the bank, so other things due today must stay */
   if(a.balance!==old)(D.balanceHistory=D.balanceHistory||[]).unshift({id:newId(),date:today,newBalance:a.balance,oldBalance:old,accountName:a.name});
   if(D.tax){if(id==='a5')D.tax.gstAccount=a.balance;if(id==='a6')D.tax.payAccount=a.balance;if(id==='a9')D.tax.corpTaxAccount=a.balance}
   const g=i=>+((D.accounts.find(x=>x.id===i)||{}).balance)||0,n=D.accounts.find(x=>x.id==='a4');if(n&&/^a[123]$/.test(id)){n.balance=r2(g('a1')+g('a2')+g('a3'));n.updated=today}}
@@ -191,7 +192,7 @@ const DO={
     if(o.move){const v=b.id===REMIT?(o.amt||payTax(D,b,o.occ)):b.amount;shift(D,ACC[fundOf(b)],-v,o.today);if(b.id===REMIT)shift(D,'a6',v,o.today)}},
   paytax:(D,o)=>{const s=D.shopCash||{},p=s.payTax||{},once={...(p.once||{})};if(o.occ){if(o.once&&o.once!==o.amt)once[o.occ]=o.once;else delete once[o.occ]}D.shopCash={...s,payTax:{amt:o.amt,once}}},
   autooh:(D,o)=>{const s=D.shopCash||{},n=s.ohNext,k=moveFor(o.today);D.shopCash={...s,ohNext:{from:n&&n.from>k?n.from:k,to:planNeed(D),auto:true}}},
-  unpay:(D,o)=>{const b=hit(D.bills,o.id);b.paidDates=(b.paidDates||[]).filter(d=>d!==o.occ)},
+  unpay:(D,o)=>{const s=D.shopCash||{};if(s.log)D.shopCash={...s,log:s.log.filter(e=>!(e.k==='pay'&&e.of===o.id&&e.occ===o.occ))};const b=hit(D.bills,o.id);b.paidDates=(b.paidDates||[]).filter(d=>d!==o.occ)},
   move:(D,o)=>{if(movesDone(D).includes(o.id))throw Error('already');const k=o.id.split('-')[0],mth=o.id.slice(k.length+1);
     if(k==='oh'){D.tax=D.tax||{};(D.tax.overheadTransfers=D.tax.overheadTransfers||[]).push({id:newId(),date:o.today,amount:o.skip?0:o.amt,fundingMonth:mth,...(o.skip?{skipped:true}:{})})}
     else D.shopCash={...(D.shopCash||{}),moved:[...((D.shopCash||{}).moved||[]),o.id]};
@@ -225,7 +226,46 @@ const DO={
     if(o.move){const g=o.gst?gst:0;shift(D,'a1',r2(amt-g),o.today);if(g)shift(D,'a5',g,o.today)}},
   del:(D,o)=>{const L={bill:'bills',cash:'cashIns',proj:'projected'}[o.ref];hit(D[L],o.id);D[L]=D[L].filter(x=>x.id!==o.id)}
 };
-function change(data,kind,o){const D=JSON.parse(JSON.stringify(data));DO[kind](D,o);const out={};for(const k in D)if(JSON.stringify(D[k])!==JSON.stringify(data[k]))out[k]=D[k];return out}
+/* ---------- history: every tick, skip and delete is logged with just enough to put it back later ---------- */
+const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x),isIds=x=>Array.isArray(x)&&x.every(e=>isObj(e)&&e.id!==undefined),isPrim=x=>Array.isArray(x)&&x.every(e=>typeof e!=='object');
+const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function diffOps(a,b,p,out){if(eq(a,b))return out;
+  if(a===undefined&&Array.isArray(b)&&(isIds(b)||isPrim(b)))a=[];
+  /* a few old entries have no id: leave them out of it as long as they did not change */
+  const objs=x=>Array.isArray(x)&&x.every(isObj),no=x=>x.filter(e=>e.id===undefined);if(objs(a)&&objs(b)&&(a.some(e=>e.id)||b.some(e=>e.id))&&eq(no(a),no(b))){a=a.filter(e=>e.id!==undefined);b=b.filter(e=>e.id!==undefined)}
+  if(isIds(a)&&isIds(b)){a.forEach(x=>{const y=b.find(e=>e.id===x.id);y?diffOps(x,y,[...p,{id:x.id}],out):out.push({p,gone:x})});b.forEach(y=>{if(!a.some(e=>e.id===y.id))out.push({p,added:y.id})})}
+  else if(isPrim(a)&&isPrim(b))out.push({p,vout:a.filter(x=>!b.includes(x)),vin:b.filter(x=>!a.includes(x))});
+  else if(isObj(a)&&isObj(b))new Set([...Object.keys(a),...Object.keys(b)]).forEach(k=>diffOps(a[k],b[k],[...p,k],out));
+  else out.push({p,...(a===undefined?{}:{was:a}),...(b===undefined?{}:{now:b})});return out}
+function putBack(D,ops){ops.forEach(op=>{const P=[...op.p],step=(x,k)=>{const y=x&&(isObj(k)?(Array.isArray(x)?x.find(e=>e.id===k.id):undefined):x[k]);if(y===undefined||y===null)throw Error('changed');return y};
+  if('gone'in op||'added'in op||op.vin){const L=P.reduce(step,D);if('gone'in op){if(L.some(e=>e.id===op.gone.id))throw Error('changed');L.push(op.gone)}
+    else{const i='added'in op?[L.findIndex(e=>e.id===op.added)]:op.vin.map(v=>L.indexOf(v));if(i.includes(-1))throw Error('changed');i.sort((x,y)=>y-x).forEach(n=>L.splice(n,1));if(op.vout)L.push(...op.vout)}return}
+  const k=P.pop(),x=P.reduce(step,D);if(typeof op.was==='number'&&typeof op.now==='number'&&typeof x[k]==='number'){x[k]=r2(x[k]+op.was-op.now);return}
+  if(!eq(x[k],op.now)){throw Error('changed')}if('was'in op)x[k]=op.was;else delete x[k]})}
+const forDiff=D=>{const {accounts,balanceHistory,...d}=JSON.parse(JSON.stringify(D));if(d.tax)['gstAccount','payAccount','corpTaxAccount'].forEach(k=>delete d.tax[k]);if(d.shopCash)delete d.shopCash.log;return d};
+/* what to call it in the history, or null when it is only an edit */
+function logName(D,kind,o){const s=D.shopCash||{},by=(L,id)=>(L||[]).find(x=>x.id===id)||{};
+  if(kind==='pay'){const b=by(D.bills,o.id),rm=b.id===REMIT;return {n:rm?'Payroll tax to Payroll account':(b.name||'').replace(' (auto)',''),a:-(rm?(o.amt||payTax(D,b,o.occ)):+b.amount||0),occ:o.occ,f:fundOf(b)}}
+  if(kind==='move'){const k=MOVES[o.id.split('-')[0]];return {n:k.cra?'Pay '+k.t+' to CRA':'Move to '+k.n+' account',a:-o.amt,w:o.skip?'skipped':'',f:k.cra?k.n:'Chequing'}}
+  if(kind==='pull'&&!o.set){const p=by(s.pulls,o.id);return {n:p.name,a:+p.amount,w:o.del?'deleted':''}}
+  if(kind==='gstpay'&&!o.set&&!o.top){const e=by(gstEntries(D),o.id);return {n:'Pay '+e.y+' GST to CRA',a:-e.amount,w:o.del?'deleted':'',f:'GST'}}
+  if(kind==='cpay'&&o.id&&!o.set){const m=String(o.id).startsWith('m-'),p=m?s.cardMonthly||{}:by(s.cardPays,o.id);return {n:'Pay the Mastercard',a:-p.amount,w:o.del?(m?'skipped':'deleted'):''}}
+  if(kind==='hold'&&o.amt){const j=JOBS.find(x=>x.id===o.id);return {n:'Move to Materials'+(j?' for '+j.name:''),a:-o.amt}}
+  if(kind==='got'||kind==='del'){const x=by(D[{bill:'bills',cash:'cashIns',proj:'projected'}[o.ref]],o.id),i=o.ref!=='bill';return {n:(x.client||x.name||'').trim(),a:i?+x.amount:-x.amount,w:kind==='del'?'deleted':''}}
+  return null}
+function addLog(was,D,kind,o){const l=logName(was,kind,o);if(!l)return;const bal=(was.accounts||[]).filter(a=>a.id!=='a4').map(a=>[a.id,r2(+(D.accounts.find(x=>x.id===a.id)||{}).balance-+a.balance)]).filter(x=>x[1]);
+  const s=D.shopCash||{},e={id:newId(),d:o.today||ymd(new Date()),t:new Date().toISOString(),k:kind,of:o.id,...l,bal,ops:diffOps(forDiff(was),forDiff(D),[],[])};D.shopCash={...s,log:[e,...(s.log||[]).filter(x=>x.d>=addD(e.d,-60))].slice(0,120)}}
+/* put one thing back, with or without the balances it changed */
+DO.untick=(D,o)=>{const e=hit((D.shopCash||{}).log,o.id);if(!D.shopCash)throw Error('gone');putBack(D,e.ops);D.shopCash={...D.shopCash,log:D.shopCash.log.filter(x=>x.id!==e.id)};
+  if(o.move)e.bal.forEach(([id,v])=>{shift(D,id,-v,o.today);if(id==='a2'){const c=hit(D.accounts,'a2');if(c.posted!==undefined)c.pend=r2(-c.balance-c.posted)}})};
+/* past days: what was ticked, bills marked paid before the history started, client money that landed, and balances */
+function historyOf(D,today,days=45){const lo=addD(today,-days),by={},on=d=>by[d]=by[d]||{d,log:[],old:[],bal:{}},L=((D.shopCash||{}).log||[]),had=(id,occ)=>L.some(e=>e.of===id&&(!occ||!e.occ||e.occ===occ));
+  L.forEach(e=>{if(e.d>=lo)on(e.d).log.push(e)});
+  (D.bills||[]).forEach(b=>[...new Set(b.paidDates||[])].forEach(k=>{if(k>=lo&&k<today&&!had(b.id,k))on(k).old.push({n:b.name.replace(' (auto)',''),a:-(b.id===REMIT?payTax(D,b,k):+b.amount||0),id:b.frequency==='one-time'?b.id:null,occ:k})}));
+  (D.cashIns||[]).forEach(x=>{if(x.status==='received'&&x.date>=lo&&x.date<today&&!had(x.id))on(x.date).old.push({n:x.client,a:+x.amount})});
+  (D.balanceHistory||[]).forEach(b=>{if(b.date>=lo&&b.date<=today){const x=on(b.date).bal,o=x[b.accountName];x[b.accountName]=o?{to:o.to,from:b.oldBalance}:{to:b.newBalance,from:b.oldBalance}}});
+  return Object.values(by).sort((x,y)=>x.d<y.d?-1:1)}
+function change(data,kind,o){const D=JSON.parse(JSON.stringify(data));DO[kind](D,o);addLog(data,D,kind,o);const out={};for(const k in D)if(JSON.stringify(D[k])!==JSON.stringify(data[k]))out[k]=D[k];return out}
 const lit=s=>"'"+String(s).replace(/'/g,"''")+"'";
 /* only the changed parts go in, and only if nobody saved since we last read it */
 const writeSQL=(part,seen,set,table='cash_control_dashboard')=>`update ${table} set data = data || ${lit(JSON.stringify(part))}::jsonb,${set?` settings = settings || ${lit(JSON.stringify(set))}::jsonb,`:''} updated_at = now() where id = 'tuc_main' and updated_at = ${lit(seen)}::timestamptz returning data, settings, updated_at`;
@@ -270,7 +310,7 @@ function planned(row,today){const D=row.data,items=(D.bills||[]).filter(PLANNED)
   const yr=b=>(+b.amount||0)*(b.frequency==='annual'?1:4),t0=pd(today),months=[];let bal=+A.balance||0;
   for(let i=0;i<13;i++){const a=new Date(t0.getFullYear(),t0.getMonth()+i,1),k=ymd(a).slice(0,7),from=i?k+'-01':today,to=ymd(new Date(a.getFullYear(),a.getMonth()+1,0));
     const outs=(D.bills||[]).filter(b=>b.fundedByReserve&&(PLANNED(b)||b.frequency==='one-time')).flatMap(b=>(b.frequency==='one-time'?[b.date].filter(d=>d<=to&&(d>=from||!i)):occ(b,from,to)).filter(d=>!(b.paidDates||[]).includes(d)).map(d=>({b,d,amt:+b.amount}))).sort((x,y)=>x.d<y.d?-1:1);
-    const inn=i&&!done.includes('oh-'+k)&&moveDay(k)>(A.updated||'')?moveAmt(row,'oh',k):0,out=sum(outs,o=>o.amt);bal=r2(bal+inn-out);if(i||outs.length)months.push({k,skip:((D.tax||{}).overheadTransfers||[]).some(t=>t.skipped&&t.fundingMonth===k),inn,out,outs,bal})}
+    const inn=i&&!done.includes('oh-'+k)&&moveDay(k)>=addD(today,-21)?moveAmt(row,'oh',k):0,out=sum(outs,o=>o.amt);bal=r2(bal+inn-out);if(i||outs.length)months.push({k,skip:((D.tax||{}).overheadTransfers||[]).some(t=>t.skipped&&t.fundingMonth===k),inn,out,outs,bal})}
   const next=b=>occ(b,today,addD(today,400)).find(d=>!(b.paidDates||[]).includes(d));
   return {auto:!!(nx&&nx.auto),gone:done.includes('oh-'+moveFor(today)),need:planNeed(D),items:items.map(b=>({b,yr:yr(b),next:next(b)})).sort((a,b)=>(a.next||'9')<(b.next||'9')?-1:1),move,later,start:+A.balance||0,months,year:sum(items,yr),low:months.reduce((m,x)=>x.bal<m.bal?x:m,months[0])}}
 
@@ -325,7 +365,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='37';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='38';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -377,12 +417,23 @@ function start(){const l=M.low(30),none=build(ROW,today(),{none:true}).low(30),n
 const lv=n=>n<0?'un':n<5000?'lo':'';
 function daily(){const seg=`<div class="hd"><h2>Daily</h2><div class="seg" style="margin:0"><button data-view="compact" class="${O.view==='compact'?'on':''}">Compact</button><button data-view="cal" class="${O.view==='cal'?'on':''}">Calendar</button></div></div>`;
   return O.view==='cal'?calendar(seg):compact(seg)}
+const logRow=e=>`<div class="it dn"><input type="checkbox" checked data-log="${esc(e.id)}" aria-label="Undo: ${esc(e.n)}"><button data-log="${esc(e.id)}"><s>${esc(e.n)} <span style="white-space:nowrap">${sg(e.a)}</span></s>${e.w?` <span class="tag">${e.w}</span>`:''}</button></div>`;
+const oldRow=x=>`<div class="it dn"><input type="checkbox" checked disabled aria-hidden="true"><button ${x.id?`data-e="bill" data-id="${esc(x.id)}" data-occ="${esc(x.occ)}"`:'disabled'}><s>${esc(x.n)} <span style="white-space:nowrap">${sg(x.a)}</span></s></button></div>`;
+const todayLog=()=>((M.D.shopCash||{}).log||[]).filter(e=>e.d===today());
+const BN={'Checkings Balance':'Chequing','CC Balance':'Card','Materials Reserve':'Materials','LOC Balance':'LOC'};
+function pastDays(){const T=today(),by=Object.fromEntries(historyOf(M.D,T).map(x=>[x.d,x])),first=Object.keys(by).sort()[0];let o='';
+  if(first)for(let d=first;d<T;d=addD(d,1)){const x=by[d]||{log:[],old:[],bal:{}},bal=Object.entries(x.bal).filter(([n])=>!/net/i.test(n));if(O.quiet&&!x.log.length&&!x.old.length&&!bal.length)continue;const w=pd(d).getDay();
+    o+=`<div class="cr past ${w===0||w===6?'wk':''}"><div class="cd"><b>${sd(d)}</b><span>${pd(d).toLocaleDateString('en-CA',{weekday:'short'})}</span></div><div>${x.log.map(logRow).join('')}${x.old.map(oldRow).join('')}</div><div class="cb">${bal.map(([n,v])=>`<span>${esc(BN[n]||n.replace(/ (Balance|Reserve|Account)$/i,''))} ${f(v.to)}</span>`).join('')}</div></div>`}
+  return o?o+'<div class="tdl">Today ↓</div>':'<p class="note">No history yet.</p>'}
+function openLog(id){const e=((M.D.shopCash||{}).log||[]).find(x=>x.id===id);if(!e)return;SH={kind:'log',id};const nm=i=>(ACCTS.find(x=>x[0]===i)||[i,i])[1],newer=e.bal.filter(([i])=>(M.A(i).updated||'')>e.d).map(x=>nm(x[0]));
+  sheet(`<h2>${esc(e.n)}, ${f(Math.abs(e.a),2)}</h2><p>${{skipped:'Skipped',deleted:'Deleted'}[e.w]||'Ticked'} ${when(e.t)}</p>${e.bal.length?`<p class="note">It changed ${e.bal.map(([i,v])=>nm(i)+' by '+(v>0?'+':'')+f(v,2)).join(' and ')}.</p>`:'<p class="note">It did not change any balances.</p>'}${newer.length?`<p class="warnc">You have entered a newer balance for ${newer.join(' and ')} since then, so leave the balances alone unless that one is wrong.</p>`:''}
+  <div class="acts">${e.bal.length?'<button class="btn" data-untick="1">Undo, put the balances back</button><button class="btn" data-untick="">Undo, leave the balances</button>':'<button class="btn pri" data-untick="">Undo</button>'}</div><div class="acts" style="margin-top:6px"><button class="btn" data-close>Close</button></div>`)}
 function compact(seg){const C=cardPlan(ROW,today()),owe=Object.fromEntries(C.rows.filter(r=>r.ev.length).map(r=>[r.d,r]));const matStart=+M.A('a8').balance||0;let mat=matStart,gb=+M.A('a5').balance||0;const rows=M.days.slice(0,O.days+1).map(d=>{const m=sum(d.ev.filter(e=>e.from==='Materials'||e.ref==='pull'||e.ref==='hold'),e=>e.from==='Materials'?e.amt:-e.amt);mat=r2(mat+m);const g=sum(d.ev.filter(e=>e.from==='GST'||e.gstin),e=>e.gstin?-e.amt:e.amt);gb=r2(gb+g);return {...d,m,mat,g,gb}});
-  return `<div class="card">${seg}<label class="opt"><input type="checkbox" id="quiet" ${O.quiet?'checked':''}> Hide days with nothing happening</label>
-  ${rows.filter(r=>!O.quiet||r.ev.length).map(r=>{const w=pd(r.d).getDay();return `<div class="cr ${w===0||w===6?'wk':''} ${r.d.endsWith('-01')?'m1':''}"><div class="cd"><b>${sd(r.d)}</b><span>${pd(r.d).toLocaleDateString('en-CA',{weekday:'short'})}</span></div>
-   <div>${r.ev.map(e=>`<div class="it">${e.ref&&!(e.ref==='proj'&&e.amt<0)?`<input type="checkbox" ${evAttr(e)} data-tick aria-label="${e.amt>0?'Received':'Paid'}: ${esc(e.name)}">`:'<span style="width:27px;flex:none"></span>'}<button ${evAttr(e)}><span class="dot ${e.amt>0?'in':e.cc?'cc':e.from==='Materials'?'mat':e.from==='Overhead'?'oh':/^(GST|Corporate)/.test(e.from)?'tx':''}"></span><span class="${e.amt>0?'pos':e.cc?'cct':''}">${esc(e.name)} <span style="white-space:nowrap">${sg(e.amt)}</span></span>${e.from!=='Chequing'?` <span class="tag" style="border:1px solid ${{Materials:'#f08a3c',Overhead:'#9b6bff','Already counted':'#7f8896'}[e.from]||'#e05c9a'};color:var(--ink)">${e.from}</span>`:''}${e.slip?` <span class="warnc">late, was ${sd(e.slip)}</span>`:e.was?` <span class="warnc">due ${sd(e.was)}, not ticked</span>`:''}</button></div>`).join('')}</div>
+  return `<div class="card">${seg}<label class="opt"><input type="checkbox" id="quiet" ${O.quiet?'checked':''}> Hide days with nothing happening</label><label class="opt"><input type="checkbox" id="hist" ${O.hist?'checked':''}> Show history</label>
+  ${O.hist?pastDays():''}${rows.filter(r=>!O.quiet||r.ev.length||r.d===today()&&todayLog().length).map(r=>{const w=pd(r.d).getDay();return `<div class="cr ${w===0||w===6?'wk':''} ${r.d.endsWith('-01')?'m1':''}"><div class="cd"><b>${sd(r.d)}</b><span>${pd(r.d).toLocaleDateString('en-CA',{weekday:'short'})}</span></div>
+   <div>${r.ev.map(e=>`<div class="it">${e.ref&&!(e.ref==='proj'&&e.amt<0)?`<input type="checkbox" ${evAttr(e)} data-tick aria-label="${e.amt>0?'Received':'Paid'}: ${esc(e.name)}">`:'<span style="width:27px;flex:none"></span>'}<button ${evAttr(e)}><span class="dot ${e.amt>0?'in':e.cc?'cc':e.from==='Materials'?'mat':e.from==='Overhead'?'oh':/^(GST|Corporate)/.test(e.from)?'tx':''}"></span><span class="${e.amt>0?'pos':e.cc?'cct':''}">${esc(e.name)} <span style="white-space:nowrap">${sg(e.amt)}</span></span>${e.from!=='Chequing'?` <span class="tag" style="border:1px solid ${{Materials:'#f08a3c',Overhead:'#9b6bff','Already counted':'#7f8896'}[e.from]||'#e05c9a'};color:var(--ink)">${e.from}</span>`:''}${e.slip?` <span class="warnc">late, was ${sd(e.slip)}</span>`:e.was?` <span class="warnc">due ${sd(e.was)}, not ticked</span>`:''}</button></div>`).join('')}${r.d===today()?todayLog().map(logRow).join(''):''}</div>
    <div class="cb"><b class="pill ${lv(r.bal)}">${f(r.bal)}</b>${r.m?`<span>Materials ${f(r.mat)}</span>`:''}${r.g?`<span class="${r.gb<0?'neg':'txt'}">GST ${f(r.gb)}</span>`:''}${owe[r.d]?`<span class="${owe[r.d].room<C.buf?'neg':'cct'}">Card ${f(C.lim-owe[r.d].room)}</span>`:''}</div></div>`}).join('')}
-  <p class="note">Tick a bill once it is paid, or client money once it lands. Tap the name to edit it. Right side is chequing at the end of the day. Dots: green is money in, blue is out of chequing, orange is out of Materials, purple is out of Overhead, pink is tax paid from its own account. Light blue text goes on the Mastercard or pays it, and Card on the right is what it owes that day, in red when there is less than ${f(C.buf)} of room. Anything with a label does not touch chequing. Extra Mastercard payments say Already counted, because the bills on the card already come out here.</p>
+  <p class="note">Tick a bill once it is paid, or client money once it lands. Tap something crossed out to undo it. Tap the name to edit it. Right side is chequing at the end of the day. Dots: green is money in, blue is out of chequing, orange is out of Materials, purple is out of Overhead, pink is tax paid from its own account. Light blue text goes on the Mastercard or pays it, and Card on the right is what it owes that day, in red when there is less than ${f(C.buf)} of room. Anything with a label does not touch chequing. Extra Mastercard payments say Already counted, because the bills on the card already come out here.</p>
   <div class="seg">${[30,60,90,120].map(n=>`<button data-days="${n}" class="${O.days===n?'on':''}">${n} days</button>`).join('')}</div><p class="note">Past about six weeks it only knows today's jobs, so new deposits are missing.</p></div>`}
 function calendar(seg){DAY=DAY||today();MON=MON||DAY.slice(0,7);const[y,m]=MON.split('-').map(Number),first=new Date(y,m-1,1),n=new Date(y,m,0).getDate(),by=Object.fromEntries(M.days.map(d=>[d.d,d]));
   let c='SMTWTFS'.split('').map(x=>`<i>${x}</i>`).join('')+'<button disabled aria-hidden="true"></button>'.repeat(first.getDay());
@@ -391,7 +442,7 @@ function calendar(seg){DAY=DAY||today();MON=MON||DAY.slice(0,7);const[y,m]=MON.s
   const s=by[DAY],mk=(a)=>{const d=new Date(y,m-1+a,1);return ymd(d).slice(0,7)},lastM=M.end.slice(0,7);
   return `<div class="card">${seg}<div class="mn"><button class="btn" data-mon="${mk(-1)}" ${MON<=today().slice(0,7)?'disabled':''} aria-label="Previous month">‹</button><b>${first.toLocaleDateString('en-CA',{month:'long',year:'numeric'})}</b><button class="btn" data-mon="${mk(1)}" ${MON>=lastM?'disabled':''} aria-label="Next month">›</button></div>
   <div class="cal">${c}</div><p class="note">Bottom number is chequing at the end of that day. Yellow is under $5,000, red is under zero.</p></div>
-  ${s?`<div class="card"><h2>${dt(DAY)}</h2>${s.ev.length?s.ev.map(evRow).join(''):'<p class="note">Nothing in or out.</p>'}${row('Chequing at end of day',`<span class="${cls(s.bal)}">${f(s.bal)}</span>`,'tot')}</div>`:''}`}
+  ${s?`<div class="card"><h2>${dt(DAY)}</h2>${s.ev.length?s.ev.map(evRow).join(''):'<p class="note">Nothing '+(DAY===today()&&todayLog().length?'left today':'in or out')+'.</p>'}${DAY===today()?todayLog().map(logRow).join(''):''}${row('Chequing at end of day',`<span class="${cls(s.bal)}">${f(s.bal)}</span>`,'tot')}</div>`:''}`}
 
 function suppliers(){const by={};M.one.forEach(b=>(by[b.sup]=by[b.sup]||[]).push(b));const owe=n=>sum((by[n]||[]).filter(b=>!b.isPaid),b=>b.amount);
   const names=Object.keys(by).sort((a,b)=>owe(b)-owe(a)),u=unpaid();if(SUPP&&!by[SUPP])SUPP=null;
@@ -677,6 +728,7 @@ async function commit(kind,o){if(saving)return;saving=true;document.querySelecto
     const os=set?{[o.key]:(fresh.settings||{})[o.key]||0}:null;sent=true;const now=await writeRow(fresh,part,set);UNDO.push({old,os,at:now.updated_at});took(now);sheet();sync('Saved to Cash Control.');if(kind==='got'){const h=M.holds.find(x=>x.due&&x.got.includes(o.id));if(h)openItem('hold',h.id)}}
   catch(e){document.querySelectorAll('#sheet button').forEach(b=>b.disabled=false);
     if(e.none){saving=false;fail('Cash Control saved something at the same moment, so this was not saved. Try again.');return live()}
+    if(e.message==='changed'){saving=false;sheet();await live();return sync('That has been changed since, so it cannot be undone from here. Nothing was saved.',1)}
     if(e.message==='gone'||e.message==='already'){saving=false;sheet();await live();return sync(e.message==='gone'?'That item is no longer in Cash Control.':'That was already marked.',1)}
     const w=why(e);if(sent&&!w){saving=false;sheet();await live();return sync('The connection dropped while saving. Check that the change shows here before you redo it.',1)}
     fail((w||'Could not reach Supabase')+'. Nothing was saved.');sync('Not saved.',1)}
@@ -735,8 +787,8 @@ function aiText(){const m=M,T=today(),l=m.low(30),z=build(ROW,T,{none:true}).low
 const say=(b,t)=>{const o=b.dataset.l||(b.dataset.l=b.textContent);b.textContent=t;setTimeout(()=>b.textContent=o,1800)};
 const copy=(b,t)=>navigator.clipboard.writeText(t).then(()=>say(b,'Copied'),()=>{sheet(`<h2>Copy this</h2><textarea class="paste" id="cp" rows="9" readonly></textarea><div class="acts"><button class="btn" data-close>Close</button></div>`);$('#cp').value=t;$('#cp').focus();$('#cp').select()});
 
-document.addEventListener('click',e=>{if(e.target.classList.contains('modal')&&!saving)return sheet();if(e.target.matches('[data-tick]')){e.preventDefault();const d=e.target.dataset;return openItem(d.e,d.id,d.occ)}const b=e.target.closest('button');if(!b)return;const D=b.dataset;
-  if(D.t)go(D.t);else if('close'in D)sheet();else if('save'in D)saveSheet();else if(D.from){$('#sf').dataset.v=D.from;$('#sf').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}
+document.addEventListener('click',e=>{if(e.target.classList.contains('modal')&&!saving)return sheet();if(e.target.matches('input[data-log]')){e.preventDefault();return openLog(e.target.dataset.log)}if(e.target.matches('[data-tick]')){e.preventDefault();const d=e.target.dataset;return openItem(d.e,d.id,d.occ)}const b=e.target.closest('button');if(!b)return;const D=b.dataset;
+  if(D.t)go(D.t);else if('close'in D)sheet();else if(D.log)openLog(D.log);else if('untick'in D)commit('untick',{id:SH.id,move:!!D.untick,today:today()});else if('save'in D)saveSheet();else if(D.from){$('#sf').dataset.v=D.from;$('#sf').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))}
   else if('paid'in D){const mv=!!D.paid,T=today();if(SH.kind==='hold'){const n=num('#sa');if(!(n>0))return fail('Type an amount above zero.');return commit('hold',{id:SH.id,amt:r2(n),seen:SH.got,move:mv,today:T})}SH.kind==='pull'?commit('pull',{id:SH.id,move:mv,today:T}):SH.kind==='cpay'?commit('cpay',{id:SH.id,move:mv,today:T}):SH.kind==='gp'?commit('gstpay',{id:SH.id,move:mv,today:T}):SH.kind==='bill'?(SH.auto&&!(num('#sa')>0)?fail('Type an amount above zero.'):commit('pay',{id:SH.id,occ:SH.occ,move:mv,today:T,...(SH.auto?{amt:r2(num('#sa'))}:{})})):SH.mv?commit('move',{id:SH.id,amt:SH.amt,move:mv,today:T}):commit('got',{ref:SH.ref,id:SH.id,move:mv,gst:!!($('#sg5')||{}).checked,today:T})}
   else if(D.addpull){const p=SH.r.parts.find(x=>x.k===D.addpull),n=num('#ra'+p.k),d=$('#rd'+p.k).value;if(!(n>0))return fail('Type an amount above zero.');if(!/^\d{4}-\d\d-\d\d$/.test(d))return fail('Pick a date first.');commit('addpull',{id:p.id,today:today(),pull:{id:p.id,job:SH.r.job,date:d,name:SH.r.name+(p.k==='1'?', from Materials':' after install, from Materials'),note:p.rows.map(x=>x[0]).join(', ')+'.',amount:r2(n)}})}
   else if('cstop'in D)commit('cpay',{monthly:null,today:today()});
@@ -750,7 +802,7 @@ document.addEventListener('click',e=>{if(e.target.classList.contains('modal')&&!
   else if(b.id==='undo')undo();else if(b.id==='tp')copy(b,taxPrompt());else if(b.id==='tg')copy(b,taxAgain());else if(b.id==='ts'){const v=$('#tx').value,{o,miss}=readTax(v);PASTE=v;if(miss.length>Object.keys(TAXF).length*.6){TERR="That isn't the block. If it gave you a breakdown, use the button above, then paste the block that comes back.";render()}else{TERR='';PASTE='';$('#tx').value='';commit('tax',{tax:{o,at:today()}})}}else if('sup'in D){SUPP=D.sup||null;render();scrollTo(0,0);const o=$('.seg .on');o&&o.scrollIntoView({block:'nearest',inline:'center'})}else if(D.day){DAY=D.day;render()}else if(D.mon){MON=D.mon;DAY=D.mon===today().slice(0,7)?today():D.mon+'-01';render()}
   else if(b.id==='ref')live();
   else if(b.id==='copy'&&ROW)copy(b,aiText())});
-document.addEventListener('change',e=>{if(e.target.id==='quiet'){O.quiet=e.target.checked;keep();render()}});
+document.addEventListener('change',e=>{if(e.target.id==='quiet'||e.target.id==='hist'){O[e.target.id]=e.target.checked;keep();render();const t=O.hist&&e.target.id==='hist'&&$('.tdl');if(t)scrollTo(0,Math.max(0,t.getBoundingClientRect().top+scrollY-innerHeight/2))}});
 document.addEventListener('input',e=>{if(SH&&SH.kind==='pays'&&/^pa\d$/.test(e.target.id))return paySum();if(e.target.id==='sp'||e.target.id==='sa'&&SH&&SH.kind==='card')cardSum()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&SH&&!saving)sheet()});
 document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.k;if(k)e.target.open?OPEN.add(k):OPEN.delete(k)},true);
