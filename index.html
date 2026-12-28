@@ -101,7 +101,7 @@ const moveAmt=(row,k,mth)=>{const n=ohNext(row.data||{});return k==='oh'&&n&&mth
 let JOBS=[];const setJobs=j=>{JOBS=j};
 const DULL=/^(the|and|for|job|new|unit|kitchen|kitchens|reface|refacing|closet|closets|vanity|laundry|bath|bathroom|island|shelf|shelving|bookshelf|cabinet|cabinets|millwork|project|estimate|consultation|wall|office|suite|mr|mrs|tv|inc|ltd)$/i;
 const words=s=>String(s||'').replace(/\([^)]*\)/g,' ').split(/[^A-Za-zÀ-ÿ']+/).filter(w=>w.length>2&&!DULL.test(w)).map(w=>w.toLowerCase());
-/* the GST inside a client payment goes to the GST account the day it lands */
+/* the GST for the whole job goes to the GST account with its first payment, so only that payment carries a gst amount */
 const gstIn=n=>r2((+n||0)/21);
 const beforeGST=n=>Math.floor((+n||0)/1.05);
 /* a payment belongs to a job when it was added from that job, or failing that when it carries the client's last name */
@@ -116,7 +116,7 @@ function holdsOf(D,cin,today){const H=(D.shopCash||{}).holds||{};
   return JOBS.map(j=>{const h=H[j.id]||{};if(h.skip)return null;const mine=ofJob(j),total=h.total!==undefined?+h.total:Math.ceil(+j.materials||0),moved=sum(h.moves||[],x=>x.amount),left=r2(Math.max(0,total-moved));
     if(total&&!left)return null;
     const got=(D.cashIns||[]).filter(x=>x.status==='received'&&x.date>=j.since&&mine(x)),fresh=got.filter(x=>!(h.seen||[]).includes(x.id)),next=cin.filter(x=>!x.hold&&mine(x)),plan=[];
-    let rem=left;for(const p of [...fresh.map(x=>({d:today,amt:+x.amount,due:true})),...next.map(x=>({d:x.on,amt:x.amt}))]){const t=Math.min(rem,beforeGST(p.amt));if(t>0){plan.push({...p,take:r2(t)});rem=r2(rem-t)}}
+    let rem=left;for(const p of [...fresh.map(x=>({d:today,amt:+x.amount,gst:x.gst,due:true})),...next.map(x=>({d:x.on,amt:x.amt,gst:x.gst}))]){const t=Math.min(rem,p.gst?Math.max(0,Math.floor(p.amt-p.gst)):beforeGST(p.amt));if(t>0){plan.push({...p,take:r2(t)});rem=r2(rem-t)}}
     const due=plan.filter(p=>p.due);return {id:j.id,name:j.name,est:Math.ceil(+j.materials||0),total,moved,left,got:got.map(x=>x.id),plan,due:sum(due,p=>p.take),next:plan.find(p=>!p.due)||null,over:rem}}).filter(Boolean)}
 const readyOf=D=>{const s=D.shopCash||{};return (s.ready||[]).map(r=>({...r,parts:r.parts.map(p=>({...p,id:r.id+'_'+p.k,on:(s.pulls||[]).find(x=>x.id===r.id+'_'+p.k)||null}))})).filter(r=>r.parts.some(p=>!p.on||!p.on.done))};
 /* payroll tax: Cash Control works it out from take-home pay, which comes out low, and rewrites it on every save. His own number lives here: amt is every payroll, once is one payday */
@@ -141,13 +141,13 @@ function build(row,today,opt){
   /* one-time pulls out of Materials into chequing: the job is paid, the labour and overhead are his. Counted with or without client money */
   ((D.shopCash||{}).pulls||[]).filter(p=>!p.done).forEach(p=>push(p.date,p.name,+p.amount||0,'Moves in from Materials','Chequing',{ref:'pull',id:p.id,note:p.note}));
   cardPaysOf(D,end).forEach(p=>push(p.date,'Pay the Mastercard',-p.amount,'Card and line of credit','Already counted',{ref:'cpay',id:p.id,cc:true}));
-  const cin=[...(D.cashIns||[]).filter(x=>x.status!=='received').map(x=>({ref:'cash',id:x.id,jobId:x.jobId,note:x.note,d:x.date,name:x.client,job:x.job||x.type,amt:+x.amount,sure:true})),
-    ...(D.projected||[]).filter(x=>INCATS.includes((x.category||'').toLowerCase())).map(x=>({ref:'proj',id:x.id,jobId:x.jobId,note:x.note,d:x.date,name:x.name,job:x.job||x.category,amt:+x.amount,sure:false,hold:x.onHold}))].sort((a,b)=>a.d<b.d?-1:1);
+  const cin=[...(D.cashIns||[]).filter(x=>x.status!=='received').map(x=>({ref:'cash',id:x.id,jobId:x.jobId,note:x.note,d:x.date,name:x.client,job:x.job||x.type,amt:+x.amount,gst:+x.gst||0,sure:true})),
+    ...(D.projected||[]).filter(x=>INCATS.includes((x.category||'').toLowerCase())).map(x=>({ref:'proj',id:x.id,jobId:x.jobId,note:x.note,d:x.date,name:x.name,job:x.job||x.category,amt:+x.amount,gst:+x.gst||0,sure:false,hold:x.onHold}))].sort((a,b)=>a.d<b.d?-1:1);
   cin.forEach(x=>x.late=x.d<today);
   /* client money is coming either way; only the timing is a guess, so a late one is counted a week out until it gets a new date */
   cin.forEach(x=>x.on=x.late?addD(today,7):x.d);
-  cin.filter(x=>!x.hold&&(!opt.none)&&(!opt.sure||x.sure&&!x.late)).forEach(x=>push(x.on,x.name.trim(),x.amt,'Client payments','Chequing',{job:x.job,ref:x.ref,id:x.id,slip:x.late?x.d:null}));
-  {const g={};ev.filter(e=>e.grp==='Client payments').forEach(e=>g[e.d]=r2((g[e.d]||0)+gstIn(e.amt)));for(const k in g)push(k,'GST to the GST account',-g[k],'GST from client payments','Chequing',{gstin:true})}
+  cin.filter(x=>!x.hold&&(!opt.none)&&(!opt.sure||x.sure&&!x.late)).forEach(x=>push(x.on,x.name.trim(),x.amt,'Client payments','Chequing',{gst:x.gst,job:x.job,ref:x.ref,id:x.id,slip:x.late?x.d:null}));
+  {const g={};ev.filter(e=>e.grp==='Client payments').forEach(e=>g[e.d]=r2((g[e.d]||0)+(e.gst||0)));for(const k in g)if(g[k])push(k,'GST to the GST account',-g[k],'GST from client payments','Chequing',{gstin:true})}
   (D.projected||[]).filter(x=>!x.onHold&&!INCATS.includes((x.category||'').toLowerCase())).forEach(x=>push(x.date,x.name+' (planned)',-x.amount,'Suppliers','Chequing',{ref:'proj',id:x.id}));
   /* set aside for materials: leaves chequing the day the client's money lands. With no client money counted, only what already landed */
   const holds=holdsOf(D,cin,today);holds.forEach(h=>h.plan.filter(p=>p.due||!opt.none).forEach(p=>push(p.d,'Set aside materials, '+h.name,-p.take,'Set aside for materials','Chequing',{ref:'hold',id:h.id})));
@@ -210,12 +210,12 @@ const DO={
     D.shopCash={...(D.shopCash||{}),holds:{...H,[o.id]:h}};if(o.amt&&o.move){shift(D,'a1',-o.amt,o.today);shift(D,'a8',o.amt,o.today)}},
   /* put a won job's payments into Money in, or take the job off that list with nothing added */
   pays:(D,o)=>{const H=(D.shopCash||{}).holds||{},h=H[o.id]||{};if(h.pays)throw Error('already');D.shopCash={...(D.shopCash||{}),holds:{...H,[o.id]:{...h,pays:o.today}}};
-    if((o.list||[]).length)D.projected=[...(D.projected||[]),...o.list.map(x=>({id:newId(),job:x.job,note:'From the estimate. Date is a guess.',category:x.category,name:x.name,date:x.date,amount:x.amount,jobId:o.id}))]},
+    if((o.list||[]).length)D.projected=[...(D.projected||[]),...o.list.map(x=>({id:newId(),job:x.job,note:'From the estimate. Date is a guess.',category:x.category,name:x.name,date:x.date,amount:x.amount,jobId:o.id,...(x.gst?{gst:x.gst}:{})}))]},
   client:(D,o)=>{const L=o.ref==='cash'?'cashIns':'projected',nm=o.ref==='cash'?'client':'name',s={...o.set};if('name'in s&&nm==='client'){s.client=s.name;delete s.name}
     if(o.id)Object.assign(hit(D[L],o.id),s);else(D.projected=D.projected||[]).push({id:newId(),job:'',note:'',category:'Progress Payment',...o.set})},
-  got:(D,o)=>{let amt;if(o.ref==='cash'){const x=hit(D.cashIns,o.id);if(x.status==='received')throw Error('already');x.status='received';x.date=o.today;amt=+x.amount}
-    else{const x=hit(D.projected,o.id);amt=+x.amount;D.projected=D.projected.filter(p=>p.id!==o.id);D.cashIns.unshift({id:x.id,job:x.job||'',date:o.today,type:x.category,amount:amt,client:x.name,status:'received',includesGST:true,...(x.note?{note:x.note}:{}),...(x.jobId?{jobId:x.jobId}:{})})}
-    if(o.move){const g=o.gst?gstIn(amt):0;shift(D,'a1',r2(amt-g),o.today);if(g)shift(D,'a5',g,o.today)}},
+  got:(D,o)=>{let amt,gst=0;if(o.ref==='cash'){const x=hit(D.cashIns,o.id);if(x.status==='received')throw Error('already');x.status='received';x.date=o.today;amt=+x.amount;gst=+x.gst||0}
+    else{const x=hit(D.projected,o.id);amt=+x.amount;gst=+x.gst||0;D.projected=D.projected.filter(p=>p.id!==o.id);D.cashIns.unshift({id:x.id,job:x.job||'',date:o.today,type:x.category,amount:amt,client:x.name,status:'received',includesGST:true,...(x.note?{note:x.note}:{}),...(x.jobId?{jobId:x.jobId}:{}),...(gst?{gst}:{})})}
+    if(o.move){const g=o.gst?gst:0;shift(D,'a1',r2(amt-g),o.today);if(g)shift(D,'a5',g,o.today)}},
   del:(D,o)=>{const L={bill:'bills',cash:'cashIns',proj:'projected'}[o.ref];hit(D[L],o.id);D[L]=D[L].filter(x=>x.id!==o.id)}
 };
 function change(data,kind,o){const D=JSON.parse(JSON.stringify(data));DO[kind](D,o);const out={};for(const k in D)if(JSON.stringify(D[k])!==JSON.stringify(data[k]))out[k]=D[k];return out}
@@ -303,7 +303,7 @@ const kf=(n,z)=>Math.abs(n)>=1e3?(n<0?'−':'')+'$'+(Math.abs(n)/1000).toFixed(M
 const dt=s=>pd(s).toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'});
 const sd=s=>pd(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'});
 const cls=n=>n<0?'neg':'';
-const VER='34';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
+const VER='35';const HOSTED=/github\.io$/.test(location.hostname)||location.search==='?hosted';let ROW=null,M=null,DB=null,PASTE='',TERR='',SRC='',TAB='start',SUPP=null,DAY=null,MON=null,OPEN=new Set(),busy=false,saving=false,UNDO=[],SH=null;
 let O={view:'compact',quiet:true,days:60};try{O={...O,...JSON.parse(localStorage.getItem('shopcash_v2')||'{}')}}catch(e){}
 const keep=()=>{try{localStorage.setItem('shopcash_v2',JSON.stringify(O))}catch(e){}};
 const today=()=>ymd(new Date());
@@ -541,8 +541,8 @@ function openItem(ref,id,occ){const plan=ref==='plan';if(plan)ref='bill';
     ${id&&occ?(paid?'<div class="acts"><button class="btn" data-unpay>Not paid after all</button></div>':`<h3>${one?'Paid it?':auto?'Moved it for the '+sd(occ)+' payroll?':'Paid the '+sd(occ)+' one?'}</h3>${(auto?paidBtns('Done, update both balances','Done, balances already have it'):paidBtns(`Paid, take ${f(b.amount)} off ${fundOf(b)}`,'Paid, balance already has it'))}`):''}${id&&!auto?`<div class="acts"><button class="btn del" data-del>Delete ${one?'bill':'it for good'}</button></div>`:''}`)}
   const src=id?M.cin.find(x=>x.id===id):null,x=src||(id?null:{name:'',job:'',amt:'',d:addD(today(),14)});if(!x){const p=(M.D.projected||[]).find(z=>z.id===id);if(!p)return;return sheet(`<h2>${esc(p.name)}</h2><p>A planned cost of ${f(p.amount,2)}. Edit it in Cash Control.</p><div class="acts"><button class="btn" data-close>Close</button></div>`)}
   SH={kind:'client',ref:ref||'proj',id,x};
-  sheet(`<h2>${id?'Edit client payment':'Add client payment'}</h2>${inp('sn','Client',x.name.trim())}${inp('sj','What it is for',x.job)}<div class="two2">${inp('sa','Amount',x.amt===''?'':(+x.amt).toFixed(2),money)}${inp('sd','Expected on',x.d,'type="date"')}</div>
-  <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>${id?`<h3>Paid you?</h3><label class="opt"><input type="checkbox" id="sg5" checked> Move its ${f(gstIn(x.amt),2)} GST to the GST account too</label>${paidBtns('Received, add '+f(x.amt)+' to chequing','Received, balance already has it')}<div class="acts"><button class="btn del" data-del>Delete payment</button></div>`:''}`)}
+  sheet(`<h2>${id?'Edit client payment':'Add client payment'}</h2>${inp('sn','Client',x.name.trim())}${inp('sj','What it is for',x.job)}<div class="two2">${inp('sa','Amount',x.amt===''?'':(+x.amt).toFixed(2),money)}${inp('sd','Expected on',x.d,'type="date"')}</div>${inp('sgst','GST to move when it lands',x.gst?(+x.gst).toFixed(2):'',money)}<p class="note">Only on the first payment, for the whole job. Leave it blank on the rest.</p>
+  <div class="acts"><button class="btn" data-close>Cancel</button><button class="btn pri" data-save>Save</button></div>${id?`<h3>Paid you?</h3>${x.gst?`<label class="opt"><input type="checkbox" id="sg5" checked> Move the ${f(x.gst,2)} GST for the job to the GST account too</label>`:''}${paidBtns('Received, add '+f(x.amt)+' to chequing','Received, balance already has it')}<div class="acts"><button class="btn del" data-del>Delete payment</button></div>`:''}`)}
 const occ0=b=>occ(b,today(),addD(today(),400)).find(d=>!(b.paidDates||[]).includes(d))||today();
 const paidBtns=(a,b)=>`<div class="acts" style="margin-top:6px"><button class="btn" data-paid="1">${esc(a)}</button><button class="btn" data-paid="">${esc(b)}</button></div>`;
 const num=id=>{const s=$(id).value.replace(/[$,\s−]/g,c=>c==='−'?'-':'');return s===''?NaN:Number(s)};
@@ -550,7 +550,7 @@ function fail(t){const e=$('#serr');if(e)e.textContent=t;else sync(t,1)}
 const payAmt=i=>{const n=num('#pa'+i);return isNaN(n)&&$('#pa'+i).value.trim()===''?0:n};
 function paySum(){const n=r2([0,1,2].reduce((t,i)=>t+(payAmt(i)||0),0)),d=r2(SH.p.value-n),e=$('#psum');if(e){e.textContent='These add up to '+f(n,2)+(Math.abs(d)<.05?', the whole job.':d>0?', '+f(d,2)+' less than the job.':', '+f(-d,2)+' more than the job.');e.className='note'+(Math.abs(d)<.05?'':' warnc')}}
 function saveSheet(){const s=SH,T=today();
-  if(s.kind==='pays'){const list=[];for(let i=0;i<3;i++){const n=payAmt(i),d=$('#pd'+i).value,c=s.p.list[i].cat;if(!(n>=0))return fail('Type an amount, or clear it to leave that one out.');if(!n)continue;if(!/^\d{4}-\d\d-\d\d$/.test(d))return fail('Pick a date for the '+c.toLowerCase()+'.');list.push({name:s.p.client,job:s.p.name===s.p.client?c:s.p.name+', '+c.toLowerCase(),category:c,date:d,amount:r2(n)})}
+  if(s.kind==='pays'){const list=[];for(let i=0;i<3;i++){const n=payAmt(i),d=$('#pd'+i).value,c=s.p.list[i].cat;if(!(n>=0))return fail('Type an amount, or clear it to leave that one out.');if(!n)continue;if(!/^\d{4}-\d\d-\d\d$/.test(d))return fail('Pick a date for the '+c.toLowerCase()+'.');list.push({name:s.p.client,job:s.p.name===s.p.client?c:s.p.name+', '+c.toLowerCase(),category:c,date:d,amount:r2(n),...(i===0?{gst:gstIn(s.p.value)}:{})})}
     if(!list.length)return fail('Type at least one amount.');return commit('pays',{id:s.id,list,today:T})}
   if(s.kind==='card'){const v=cardVals();if(!v)return fail('Type numbers only.');return commit('account',{id:'a2',to:r2(-(v.posted+v.pend)),...v,today:T})}
   if(s.kind==='taxn'){const n=num('#sa');if(isNaN(n))return fail('Type a number.');return fixTax(s.k,r2(n))}
@@ -565,7 +565,8 @@ function saveSheet(){const s=SH,T=today();
   if(s.kind==='account'){const n=num('#sa');if(isNaN(n))return fail('Type a number.');return commit('account',{id:s.id,to:s.neg?-n:n,today:T})}
   const n=num('#sa'),name=$('#sn').value.trim(),d=$('#sd')?$('#sd').value:null;if(!name)return fail('Give it a name.');if(!(n>0))return fail('Type an amount above zero.');if($('#sd')&&!/^\d{4}-\d\d-\d\d$/.test(d))return fail('Pick a date.');
   if(s.kind==='bill'){const set={name,amount:r2(n)};if($('#sc')&&$('#sc').checked!==!!s.b.onCard)set.onCard=$('#sc').checked;if(s.one){set.job=$('#sj').value.trim();set.date=d;const e=$('#se').checked;if(e!==!!s.b.amountEstimated)set.amountEstimated=e;if(s.id&&(s.b.paidDates||[]).includes(s.b.date)&&d!==s.b.date)set.paidDates=s.b.paidDates.map(p=>p===s.b.date?d:p)}else{const q=$('#sq').dataset.v;if(!s.id||q!==s.b.frequency)set.frequency=q;if(!s.id||d!==s.next||set.frequency)set.date=d;if(!s.id)set.category='Overhead'}return commit('bill',{id:s.id,set,from:$('#sf').dataset.v},s)}
-  const set={name,amount:r2(n),date:d},j=$('#sj').value.trim();if(!s.id||j!==s.x.job)set.job=j;commit('client',{ref:s.ref,id:s.id,set},s)}
+  const gv=$('#sgst')&&$('#sgst').value.trim()!==''?num('#sgst'):0;if(!(gv>=0&&gv<=n))return fail('The GST has to be between zero and the payment.');
+  const set={name,amount:r2(n),date:d},j=$('#sj').value.trim();if(r2(gv)!==r2(+s.x.gst||0))set.gst=r2(gv);if(!s.id||j!==s.x.job)set.job=j;commit('client',{ref:s.ref,id:s.id,set},s)}
 
 /* ---------- screenshots go to any AI, its answer comes back here, and nothing saves until it is looked over ---------- */
 const FENCE='```',balPrompt=()=>`I am attaching screenshots of my RBC business accounts for The Upper Cabinet Ltd. Read the balances off them.
@@ -691,7 +692,7 @@ function aiText(){const m=M,T=today(),l=m.low(30),z=build(ROW,T,{none:true}).low
   'CHECK 1, BILLS I MIGHT BE MISSING','- Every unpaid bill in QuickBooks against UNPAID BILLS below.','- Every charge that repeated in the last 4 months, on the bank accounts and the Mastercard, against REGULAR BILLS.','- Every yearly or quarterly charge in the last 13 months against PLANNED BILLS.','- Anything I still show as unpaid that QuickBooks shows as paid.','- QuickBooks can be behind. If you can also read my email, look for supplier invoices from the last 45 days that are not below.','',
   'CHECK 2, MONEY COMING IN','- Every open client invoice and its balance against CLIENT MONEY COMING IN.','- Anything I still expect that has already been paid, and any open balance I do not have listed.','- Any job with a deposit invoiced but no later payment listed.','',
   'CHECK 3, TIMING AND AMOUNTS','- Unpaid bills: is my pay date after the real due date?','- Regular bills: compare my amount and day with the last 3 real charges. Tell me if it is off by more than $10 or 5 days.','- Client payments: compare my date with the invoice due date and how long that client took to pay before.','',
-  'HOW THE DASHBOARD WORKS, so these are not mistakes','- Bills marked Materials or Overhead are paid from those savings accounts, not chequing.','- Regular bills charged to the Mastercard are counted as leaving chequing. Card and line of credit interest is covered by the minimum payments, so do not add it again.','- Extra Mastercard payments pay for bills already counted, so they do not lower the chequing forecast again.','- Payroll tax moves to its own account the Monday after each payroll.','- The GST in every client payment moves to the GST account the day it lands. GST and corporate tax are paid to CRA from their own accounts, not chequing.','- Late client money is counted 7 days from today until I give it a new date.','- Bills marked estimate have no final invoice yet. If QuickBooks has the final invoice, tell me.','',
+  'HOW THE DASHBOARD WORKS, so these are not mistakes','- Bills marked Materials or Overhead are paid from those savings accounts, not chequing.','- Regular bills charged to the Mastercard are counted as leaving chequing. Card and line of credit interest is covered by the minimum payments, so do not add it again.','- Extra Mastercard payments pay for bills already counted, so they do not lower the chequing forecast again.','- Payroll tax moves to its own account the Monday after each payroll.','- The GST for a whole job moves to the GST account when its first payment lands. Later payments have none to move. GST and corporate tax are paid to CRA from their own accounts, not chequing.','- Late client money is counted 7 days from today until I give it a new date.','- Bills marked estimate have no final invoice yet. If QuickBooks has the final invoice, tell me.','',
   'HOW TO ANSWER','1. One line: is the dashboard right, close, or missing something, and by how many dollars.','2. One table, biggest dollar effect first: What | Dashboard says | QuickBooks says | What to change. Only list real differences.','3. COULD NOT CHECK, one line each.','4. Then ask me about anything only I can answer, one question at a time, and wait for my answer.','5. When we are done, give me ONE code block titled CHANGES FOR SHOP CASH that I can copy: one line per change, as item | old | new. Use exact amounts and YYYY-MM-DD dates.','',
   '===== DASHBOARD, '+T+' =====','','ACCOUNTS, chequing entered '+m.chq.updated);
   ACCTS.forEach(([i,n])=>L.push('- '+n+': '+a2(i==='a2'||i==='a3'?-m.A(i).balance:+m.A(i).balance)+(i==='a2'||i==='a3'?' owing':'')));
